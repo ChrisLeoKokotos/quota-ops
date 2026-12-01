@@ -55,6 +55,8 @@ try{
   const context=await browser.newContext({viewport:{width:1440,height:1000}});
   const page=await context.newPage();
   await page.goto(url,{waitUntil:"domcontentloaded",timeout:45000});
+  const nav=page.getByRole("navigation",{name:"Primary navigation"});
+  await nav.getByRole("link",{name:"Accounts",exact:true}).click();
   const card=page.locator(".account-card").filter({hasText:"Google Automatic E2E"});
   await card.getByText("google-bucket:gemini-5h").count(); // use rendered quota labels below
   await card.getByText("gemini 5h",{exact:true}).waitFor({timeout:30000});
@@ -63,10 +65,12 @@ try{
   assert.match(text,/25%/);
   assert.match(text,/45%/);
   // The real collector snapshot must also drive the advisor, not just manual rows.
+  await nav.getByRole("link",{name:"Smart Advisor",exact:true}).click();
   const advisor=page.getByRole("region",{name:"Smart Account Advisor"});
   await advisor.getByRole("status").getByText("Google Automatic E2E",{exact:true}).waitFor({timeout:30000});
   assert.match(await advisor.getByRole("status").innerText(),/55\.0%/);
   // Token panel: all-time headline, per-source card and completion state.
+  await nav.getByRole("link",{name:"Token Analytics",exact:true}).click();
   const antigravity=page.locator(".token-source-card").filter({hasText:"Antigravity"});
   await antigravity.waitFor({timeout:30000});
   assert.match(await antigravity.innerText(),/150[\s\S]*Complete/);
@@ -112,7 +116,9 @@ try{
   await page.reload({waitUntil:"domcontentloaded"});
   await page.getByText("Token analytics is off.",{exact:true}).waitFor({timeout:30000});
   assert.equal(await page.locator(".token-hero strong").count(),0);
+  await nav.getByRole("link",{name:"Accounts",exact:true}).click();
   await card.getByText("gemini 5h",{exact:true}).waitFor({timeout:30000});
+  await nav.getByRole("link",{name:"Token Analytics",exact:true}).click();
   console.log("PASS: acknowledged CLI revoke -> live collector snapshot -> browser hides tokens, retains quota.");
   run("collector/cli.ts",["tokens-auto","enable","google-antigravity"]);
   await page.reload({waitUntil:"domcontentloaded"});

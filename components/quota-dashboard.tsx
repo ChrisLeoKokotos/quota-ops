@@ -1,6 +1,8 @@
 "use client";
 
 import { FormEvent, useEffect, useMemo, useRef, useState } from "react";
+import { WorkspaceNavigation } from "./workspace-navigation";
+import { workspaceViewFromHash, workspaceViewInfo, type WorkspaceView } from "@/lib/workspace-navigation";
 
 import {
   clampPercent,
@@ -443,12 +445,14 @@ function QuotaRow({
   nowMs,
   onChange,
   editable = true,
+  readOnlyLabel = "Auto",
 }: {
   title: string;
   quotaWindow: QuotaWindow;
   nowMs: number;
   onChange: (next: QuotaWindow) => void;
   editable?: boolean;
+  readOnlyLabel?: string;
 }) {
   const state = getWindowState(quotaWindow, nowMs);
   const value = clampPercent(quotaWindow.usedPercent);
@@ -508,7 +512,7 @@ function QuotaRow({
         </div>
       </details>
       ) : (
-        <span className="auto-sync-label">Auto</span>
+        <span className="auto-sync-label">{readOnlyLabel}</span>
       )}
     </section>
   );
@@ -569,6 +573,7 @@ function AccountCard({
   onChange,
   onDelete,
   collectorState,
+  readOnly = false,
 }: {
   account: QuotaAccount;
   nowMs: number;
@@ -577,6 +582,7 @@ function AccountCard({
   onDelete: () => void;
   /** Latest collector state when it is not a fresh reading. */
   collectorState?: CollectorAccountResult | undefined;
+  readOnly?: boolean;
 }) {
   const status = getAccountStatus(account, nowMs);
   const [newGoogleGroup, setNewGoogleGroup] = useState("");
@@ -603,7 +609,7 @@ function AccountCard({
           <p>
             {providerLabel(account.provider)} {account.plan} · {account.source === "collector" ? "auto-synced" : "manual"} · updated {formatUpdatedAt(account.updatedAt)}
           </p>
-          {account.email ? <p>{account.email}</p> : null}
+          {!readOnly && account.email ? <p>{account.email}</p> : null}
           {collectorState ? (
             <p data-collector-state={collectorState.status}>
               Latest check: {COLLECTOR_ISSUE_LABELS[collectorState.status] ?? collectorState.status} · showing last known values from {formatUpdatedAt(account.updatedAt)}
@@ -625,12 +631,13 @@ function AccountCard({
             quotaWindow={window}
             nowMs={nowMs}
             onChange={(next) => updateWindow(window.id, next)}
-            editable={account.source !== "collector"}
+            editable={!readOnly && account.source !== "collector"}
+            readOnlyLabel={account.source === "collector" ? "Auto" : "Manual"}
           />
         ))}
       </div>
 
-      {account.provider === "google" && account.source !== "collector" ? (
+      {!readOnly && account.provider === "google" && account.source !== "collector" ? (
         <form className="form-section" onSubmit={(event) => {
           event.preventDefault();
           const group = normalizeGoogleModelGroup(newGoogleGroup);
@@ -669,7 +676,7 @@ function AccountCard({
         </form>
       ) : null}
 
-      <details className="account-editor">
+      {!readOnly ? <details className="account-editor">
         <summary>Account details</summary>
         <div className="account-settings-grid">
           <label>
@@ -720,7 +727,7 @@ function AccountCard({
             <span className="auto-sync-label">Local profile details</span>
           )}
         </div>
-      </details>
+      </details> : null}
     </article>
   );
 }
@@ -1263,6 +1270,8 @@ export function QuotaDashboard() {
   const [listening, setListening] = useState(false);
   const [shortcutHelpOpen, setShortcutHelpOpen] = useState(false);
   const [sidebarOpen, setSidebarOpen] = useState(true);
+  const [view, setView] = useState<WorkspaceView>("overview");
+  const pageHeadingRef = useRef<HTMLHeadingElement>(null);
   const [toasts, setToasts] = useState<Toast[]>([]);
   const [collectorState, setCollectorState] = useState<CollectorConnectionState>("checking");
   const [collectorIssues, setCollectorIssues] = useState<string[]>([]);
@@ -1297,6 +1306,21 @@ export function QuotaDashboard() {
     }, 3_000);
     return () => window.clearInterval(timer);
   }, [tokenBusy]);
+
+  useEffect(() => {
+    const onHashChange = () => setView(workspaceViewFromHash(window.location.hash));
+    onHashChange();
+    window.addEventListener("hashchange", onHashChange);
+    return () => window.removeEventListener("hashchange", onHashChange);
+  }, []);
+
+  useEffect(() => {
+    if (!ready) return;
+    // Focus the new page, not a removed panel. Avoid smooth scrolling when
+    // switching workspaces and respect the document's single scroll surface.
+    window.scrollTo({ top: 0, behavior: "instant" });
+    pageHeadingRef.current?.focus({ preventScroll: true });
+  }, [view, ready]);
 
   const switchTokenAnalytics = async (enabled: boolean) => {
     if (tokenSwitching) return;
@@ -1516,6 +1540,7 @@ export function QuotaDashboard() {
       const typing =
         target?.tagName === "INPUT" ||
         target?.tagName === "TEXTAREA" ||
+        target?.tagName === "SELECT" ||
         target?.isContentEditable;
       if (typing) return;
 
@@ -1792,52 +1817,9 @@ export function QuotaDashboard() {
             </button>
           </div>
 
-          <nav className="sidebar-nav" aria-label="Primary navigation">
-            <a className="nav-item active" href="#overview" aria-label="Overview" title="Overview">
-              <OverviewIcon />
-              <span>Overview</span>
-            </a>
-            <a className="nav-item" href="#accounts" aria-label="Accounts" title="Accounts">
-              <AccountsIcon />
-              <span>Accounts</span>
-            </a>
-          </nav>
+          <WorkspaceNavigation view={view} />
 
           <div className="sidebar-footer">
-            <button
-              className="theme-button"
-              type="button"
-              onClick={() => setTheme((current) => current === "light" ? "dark" : "light")}
-              aria-label={theme === "light" ? "Dark mode" : "Light mode"}
-              title={theme === "light" ? "Dark mode" : "Light mode"}
-            >
-              {theme === "light" ? <MoonIcon /> : <SunIcon />}
-              <span>{theme === "light" ? "Dark mode" : "Light mode"}</span>
-            </button>
-
-            <button
-              className="theme-button"
-              type="button"
-              onClick={toggleNotifications}
-              aria-label={notificationsEnabled ? "Notifications on" : "Enable notifications"}
-              aria-pressed={notificationsEnabled}
-              title={notificationsEnabled ? "Notifications on" : "Enable notifications"}
-            >
-              <BellIcon />
-              <span>{notificationsEnabled ? "Notifications on" : "Enable notifications"}</span>
-            </button>
-
-            <button
-              className="theme-button"
-              type="button"
-              onClick={() => setShortcutHelpOpen(true)}
-              aria-label="Keyboard shortcuts"
-              title="Keyboard shortcuts"
-            >
-              <KeyboardIcon />
-              <span>Keyboard shortcuts</span>
-            </button>
-
             <div className="collector-status" data-state={collectorState}>
               <span className="collector-dot" aria-hidden="true" />
               <div>
@@ -1869,19 +1851,16 @@ export function QuotaDashboard() {
           </button>
         )}
 
-        <main className="workspace">
-          <section id="overview" className="page-header">
+        <main className="workspace" data-view={view} aria-labelledby="workspace-heading">
+          <section className="page-header">
             <div>
-              <span className="page-kicker">Capacity overview</span>
-              <h1>Keep every account ready for the next task.</h1>
-              <p>
-                Track Claude and OpenAI accounts, quota windows, and exact
-                reset times from one local workspace.
-              </p>
+              <span className="page-kicker">QuotaOps workspace</span>
+              <h1 id="workspace-heading" ref={pageHeadingRef} tabIndex={-1}>{workspaceViewInfo(view).label}</h1>
+              <p>{workspaceViewInfo(view).description}</p>
             </div>
 
-            <div className="header-actions">
-              <button
+            {view === "overview" || view === "accounts" ? <div className="header-actions">
+              {view === "accounts" ? <button
                 className="secondary-button"
                 type="button"
                 onClick={() => void startVoiceCommand()}
@@ -1889,18 +1868,19 @@ export function QuotaDashboard() {
               >
                 <MicIcon />
                 {listening ? "Listening…" : "Voice input"}
-              </button>
+              </button> : null}
               <button className="primary-button add-account-button" type="button" onClick={() => setAddOpen(true)}>
                 <PlusIcon />
                 Add account
               </button>
-            </div>
+            </div> : null}
           </section>
 
+          {view === "overview" ? <>
           <section className="metrics" aria-label="Capacity summary">
             <div className="metric">
               <span>Available now</span>
-              <strong>{summary.available}<small> / {accounts.length}</small></strong>
+              <strong>{summary.available}<small> / {accounts.length + statusOnlyStates.length}</small></strong>
             </div>
             <div className="metric">
               <span>Low capacity</span>
@@ -1916,7 +1896,32 @@ export function QuotaDashboard() {
             </div>
           </section>
 
-          <section className="tips-panel advisor-panel" aria-label="Smart Account Advisor">
+          <section className="overview-grid" aria-label="Workspace highlights">
+            <article className="workspace-summary-card">
+              <h2>Smart Account Advisor</h2>
+              <div className="advisor-status" role="status" aria-label={advisor.recommended ? "Recommended account: " + advisor.recommended.account.label + "; tightest remaining quota: " + advisor.recommended.remaining.toFixed(1) + "%" : "No reliable recommendation"}>
+                <strong>{recommended ? recommended.label : "No reliable recommendation"}</strong>
+                <span>{advisor.recommended ? advisor.recommended.reason : "Refresh quota readings or choose a less demanding task."}</span>
+                {advisor.recommended ? <span>Tightest remaining quota: {advisor.recommended.remaining.toFixed(1)}%.</span> : null}
+              </div>
+              <a className="workspace-link" href="#advisor">Open Smart Advisor</a>
+            </article>
+            <article className="workspace-summary-card">
+              <h2>Usage &amp; Quotas</h2>
+              <strong>{accounts.length + statusOnlyStates.length} tracked account{accounts.length + statusOnlyStates.length === 1 ? "" : "s"}</strong>
+              <p>Inspect quota windows and reset times. Readings reflect the last reported state.</p>
+              <a className="workspace-link" href="#usage">View quota windows</a>
+            </article>
+            <article className="workspace-summary-card">
+              <h2>Token Analytics</h2>
+              <strong>{tokenPanelState(tokenAnalytics, tokenStatus, collectorState) === "disabled" ? "Token analytics is off." : TOKEN_STATE_LABELS[tokenPanelState(tokenAnalytics, tokenStatus, collectorState)]}</strong>
+              <p>Detailed generated and processed tokens, source coverage and history are available in Analytics.</p>
+              <a className="workspace-link" href="#analytics">Open Token Analytics</a>
+            </article>
+          </section>
+          </> : null}
+
+          {view === "advisor" ? <section className="tips-panel advisor-panel" aria-label="Smart Account Advisor">
             <div className="tips-heading">
               <span className="page-kicker">Recommendation</span>
               <h2>Smart Account Advisor</h2>
@@ -1958,9 +1963,9 @@ export function QuotaDashboard() {
                 <strong>{item.account.label} · Not recommended</strong><span>{item.reason}</span>
               </div>)}
             </div>
-          </section>
+          </section> : null}
 
-          <TokenAnalyticsPanel
+          {view === "analytics" ? <TokenAnalyticsPanel
             analytics={tokenAnalytics}
             status={tokenStatus}
             range={tokenRange}
@@ -1970,7 +1975,7 @@ export function QuotaDashboard() {
             canSwitch={canSwitchTokens}
             switching={tokenSwitching}
             onSwitch={(enabled) => void switchTokenAnalytics(enabled)}
-          />
+          /> : null}
 
           {collectorIssues.length > 0 ? (
             <div className="notice" role="status">
@@ -1994,7 +1999,7 @@ export function QuotaDashboard() {
             </div>
           ) : null}
 
-          <section className="tips-panel" aria-label="Quota tips">
+          {view === "usage" ? <section className="tips-panel" aria-label="Quota tips">
             <div className="tips-heading">
               <span className="page-kicker">Tips</span>
               <h2>What needs attention</h2>
@@ -2052,13 +2057,13 @@ export function QuotaDashboard() {
                 </>
               )}
             </div>
-          </section>
+          </section> : null}
 
-          <section id="accounts" className="accounts-section">
+          {view === "accounts" || view === "usage" ? <section className="accounts-section">
             <div className="section-heading">
               <div>
                 <span className="page-kicker">Accounts</span>
-                <h2>AI accounts</h2>
+                <h2>{view === "usage" ? "Quota windows" : "AI accounts"}</h2>
               </div>
               <span>{accounts.length + statusOnlyStates.length} account{accounts.length + statusOnlyStates.length === 1 ? "" : "s"}</span>
             </div>
@@ -2082,6 +2087,7 @@ export function QuotaDashboard() {
                   <AccountCard
                     key={account.id}
                     account={account}
+                    readOnly={view === "usage"}
                     nowMs={nowMs}
                     recommended={recommended?.id === account.id}
                     onChange={updateAccount}
@@ -2096,7 +2102,69 @@ export function QuotaDashboard() {
                 ))}
               </div>
             )}
-          </section>
+          </section> : null}
+
+          {view === "forecasts" ? <section className="tips-panel" aria-label="Quota forecasts">
+            <div className="tips-heading"><span className="page-kicker">Current model</span><h2>Trend-adjusted headroom</h2></div>
+            <p className="workspace-description">Forecasts use the existing Smart Advisor's recent observations for {providerLabel(selectedProvider)} and the {TASKS[advisorTask].label.toLowerCase()} horizon ({TASKS[advisorTask].hours * 60} minutes). Time-to-exhaustion ETA is not implemented yet. Estimates are not guarantees.</p>
+            <a className="workspace-link" href="#advisor">Change provider or task in Smart Advisor</a>
+            <div className="tips-list">
+              {advisor.candidates.length === 0 ? <div className="tip-item">No eligible readings for this provider.</div> : null}
+              {advisor.candidates.map(candidate => <div className="tip-item" key={candidate.account.id}>
+                <strong>{candidate.account.label}</strong>
+                <span>{candidate.trendKnown || candidate.trendPartial
+                  ? candidate.projectedRemaining.toFixed(1) + "% projected tightest headroom" + (candidate.trendPartial ? " (partial history)" : "")
+                  : "Insufficient recent observations — forecast unavailable."}</span>
+              </div>)}
+              {advisor.excluded.map(item => <div className="tip-item" key={item.account.id}><strong>{item.account.label}</strong><span>Not forecast: {item.reason}</span></div>)}
+            </div>
+          </section> : null}
+
+          {view === "settings" ? <div className="workspace-settings">
+            <section className="workspace-summary-card" aria-label="Appearance">
+              <h2>Appearance</h2>
+              <p>Choose the light or dark interface. Your preference stays on this device.</p>
+              <button className="secondary-button" type="button"
+                onClick={() => setTheme(current => current === "light" ? "dark" : "light")}
+                aria-label={theme === "light" ? "Dark mode" : "Light mode"}>
+                {theme === "light" ? <MoonIcon /> : <SunIcon />}
+                {theme === "light" ? "Dark mode" : "Light mode"}
+              </button>
+            </section>
+            <section className="workspace-summary-card" aria-label="Notifications">
+              <h2>Notifications</h2>
+              <p>Receive reminders when a known quota reset becomes due.</p>
+              <button className="secondary-button" type="button" onClick={toggleNotifications}
+                aria-label={notificationsEnabled ? "Notifications on" : "Enable notifications"} aria-pressed={notificationsEnabled}>
+                <BellIcon />{notificationsEnabled ? "Notifications on" : "Enable notifications"}
+              </button>
+            </section>
+            <section className="workspace-summary-card" aria-label="Privacy and data">
+              <h2>Privacy &amp; data</h2>
+              <p>Token history collection remains opt-in. Manage it through the existing consent controls; no data leaves this PC through workspace navigation.</p>
+              <a className="workspace-link" href="#analytics">Manage Token Analytics</a>
+            </section>
+          </div> : null}
+
+          {view === "help" ? <div className="workspace-settings">
+            <section className="workspace-summary-card" aria-label="Keyboard shortcuts">
+              <h2>Keyboard shortcuts</h2>
+              <div className="shortcut-list">
+                <div><span>Add account</span><kbd>N</kbd></div>
+                <div><span>Toggle theme</span><kbd>T</kbd></div>
+                <div><span>Open shortcuts</span><kbd>?</kbd></div>
+              </div>
+              <button className="secondary-button" type="button" onClick={() => setShortcutHelpOpen(true)}>
+                <KeyboardIcon /> Open shortcuts
+              </button>
+            </section>
+            <section className="workspace-summary-card" aria-label="Collector status">
+              <h2>Local collector</h2>
+              <p>{collectorState === "connected" ? "Collector connected." : collectorState === "checking" ? "Checking collector." : "Collector unavailable — manual fallback."} {collectorLastSync ? "Last local sync: " + formatUpdatedAt(collectorLastSync) : ""}</p>
+              <p>In the desktop app use the QuotaOps tray menu to refresh, pause monitoring, or complete provider sign-in when required.</p>
+              <a className="workspace-link" href="#accounts">View accounts</a>
+            </section>
+          </div> : null}
 
           <footer className="privacy-note">
             <strong>Local-first.</strong>
@@ -2111,7 +2179,10 @@ export function QuotaDashboard() {
       <AddAccountDialog
         open={addOpen}
         onClose={() => setAddOpen(false)}
-        onAdd={(account) => setAccounts((current) => [...current, account])}
+        onAdd={(account) => {
+          setAccounts((current) => [...current, account]);
+          window.location.hash = "accounts";
+        }}
       />
 
       {shortcutHelpOpen ? (
