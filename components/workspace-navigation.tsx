@@ -1,6 +1,7 @@
 "use client";
 
 import { WORKSPACE_GROUPS, type WorkspaceView } from "@/lib/workspace-navigation";
+import { useLocale } from "./locale-provider";
 
 const ICONS: Record<WorkspaceView, string> = {
   overview: "M3 11 12 4l9 7M5 10v10h14V10",
@@ -14,32 +15,33 @@ const ICONS: Record<WorkspaceView, string> = {
 };
 
 export function WorkspaceNavigation({ view }: { view: WorkspaceView }) {
+  const { t } = useLocale();
   return (
-    <nav className="sidebar-nav" aria-label="Primary navigation">
+    <nav className="sidebar-nav" aria-label={t("Primary navigation")}>
       <div className="workspace-nav-groups">
         {WORKSPACE_GROUPS.map(group => (
-          <div className="workspace-nav-group" key={group.label} role="group" aria-label={group.label}>
-            <span className="workspace-nav-label" aria-hidden="true">{group.label}</span>
+          <div className="workspace-nav-group" key={group.label} role="group" aria-label={t(group.label)}>
+            <span className="workspace-nav-label" aria-hidden="true">{t(group.label)}</span>
             {group.items.map(item => (
               <a key={item.id} className={"nav-item" + (item.id === view ? " active" : "")}
-                href={"#" + item.id} title={item.label} aria-label={item.label}
+                href={"#" + item.id} title={t(item.label)} aria-label={t(item.label)}
                 aria-current={item.id === view ? "page" : undefined}>
                 <svg aria-hidden="true" width="18" height="18" viewBox="0 0 24 24" fill="none"
                   stroke="currentColor" strokeWidth="1.7" strokeLinecap="round" strokeLinejoin="round">
                   <path d={ICONS[item.id]} />
                 </svg>
-                <span>{item.label}</span>
+                <span>{t(item.label)}</span>
               </a>
             ))}
           </div>
         ))}
       </div>
       <label className="workspace-mobile-nav">
-        <span className="workspace-mobile-label">Workspace section</span>
-        <select aria-label="Workspace section" value={view}
+        <span className="workspace-mobile-label">{t("Workspace section")}</span>
+        <select aria-label={t("Workspace section")} value={view}
           onChange={event => { window.location.hash = event.target.value; }}>
-          {WORKSPACE_GROUPS.map(group => <optgroup key={group.label} label={group.label}>
-            {group.items.map(item => <option key={item.id} value={item.id}>{item.label}</option>)}
+          {WORKSPACE_GROUPS.map(group => <optgroup key={group.label} label={t(group.label)}>
+            {group.items.map(item => <option key={item.id} value={item.id}>{t(item.label)}</option>)}
           </optgroup>)}
         </select>
       </label>
