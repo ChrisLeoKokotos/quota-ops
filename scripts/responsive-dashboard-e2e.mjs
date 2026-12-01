@@ -56,7 +56,37 @@ try {
   catch{browser=await chromium.launch({channel:"msedge",headless:true});}
   const page=await browser.newPage({viewport:{width:1440,height:900},reducedMotion:"reduce"});
   await page.goto(url,{waitUntil:"domcontentloaded"});
+  const nav=page.getByRole("navigation",{name:"Primary navigation"});
+  const views=["overview","accounts","usage","analytics","advisor","forecasts","settings","help"];
+  const names=["Overview","Accounts","Usage & Quotas","Token Analytics","Smart Advisor","Forecasts","Settings","Help & shortcuts"];
+  async function go(view) {
+    await page.evaluate(id=>{window.location.hash=id;},view);
+    await page.locator('main[data-view="'+view+'"]').waitFor();
+  }
+  await page.locator('main[data-view="overview"]').waitFor();
+  // Require actual bundled font faces to load, not just a declared family
+  // with an unnoticed system-font fallback.
+  const fontProof=await page.evaluate(async ()=>{
+    const results=[];
+    for(const weight of [400,500,600,700]){
+      const faces=await document.fonts.load(weight+' 16px "Poppins"',"QuotaOps 0123456789");
+      results.push(faces.some(face=>face.family.replace(/["']/g,"")==="Poppins"&&face.weight===String(weight)&&face.status==="loaded"));
+    }
+    await document.fonts.ready;
+    return {results,primary:getComputedStyle(document.body).fontFamily.split(",")[0].replace(/["']/g,"").trim()};
+  });
+  assert.deepEqual(fontProof,{results:[true,true,true,true],primary:"Poppins"});
+  console.log("PASS: all four local Poppins font faces loaded.");
+  assert.equal(await page.locator(".token-panel,.account-grid,.advisor-panel").count(),0,"Overview must not mount detailed views");
+  await nav.getByRole("link",{name:"Token Analytics",exact:true}).click();
   await page.locator(".token-hero strong").first().waitFor({timeout:30000});
+  await page.goBack();
+  await page.locator('main[data-view="overview"]').waitFor();
+  await page.goForward();
+  await page.locator('main[data-view="analytics"]').waitFor();
+  await page.evaluate(()=>{window.location.hash="not-a-workspace";});
+  await page.locator('main[data-view="overview"]').waitFor();
+  await go("analytics");
   await page.evaluate(label=>{
     const now=Date.now();
     const accounts=Array.from({length:5},(_,i)=>({
@@ -69,12 +99,22 @@ try {
     localStorage.setItem("quotaops:accounts:v2",JSON.stringify(accounts));
   },longLabel);
   await page.reload({waitUntil:"domcontentloaded"});
+  await go("advisor");
   const advisor=page.getByRole("region",{name:"Smart Account Advisor"});
   await advisor.getByRole("status").getByText(longLabel,{exact:true}).waitFor({timeout:30000});
+  await go("analytics");
   await page.locator(".token-hero strong").first().waitFor({timeout:30000});
   // Two headline numbers: generated (output) and total processed, both exact.
   assert.match(await page.locator(".token-hero-pair > div").nth(0).locator("small").innerText(), /999[,\s.]999[,\s.]999[,\s.]999/);
   assert.match(await page.locator(".token-hero-pair > div").nth(1).locator("small").innerText(), /8[,\s.]999[,\s.]999[,\s.]999[,\s.]999/);
+  await go("overview");
+  const capacity=page.getByRole("article",{name:"Account capacity"});
+  const bottleneckBar=capacity.getByRole("progressbar",{name:longLabel+" · "+"LongQuotaWindow".repeat(4)+" used",exact:true});
+  await bottleneckBar.waitFor();
+  assert.equal(await bottleneckBar.getAttribute("aria-valuenow"),"10");
+  assert.equal(await page.getByRole("article",{name:"Upcoming quota resets"}).locator(".overview-reset-row").count(),5);
+  assert.equal(await capacity.getByText("example.invalid",{exact:false}).count(),0);
+  await go("accounts");
   const card=page.locator(".account-card").filter({hasText:longLabel});
   await card.getByText("Account details",{exact:true}).click();
   await card.getByText("Edit",{exact:true}).first().click();
@@ -89,7 +129,9 @@ try {
         ".metric",".metric strong",".advisor-controls",".advisor-status",".advisor-result",".token-panel",
         ".token-hero strong",".token-hero small",".token-breakdown strong",".token-source-card",".token-source-card strong",
         ".token-range",".token-total strong",".account-card",".account-header",".account-header h2",".account-header p",
-        ".quota-row",".quota-row-main",".reset-copy",".edit-grid",".account-settings-grid",".modal-card",".modal-actions"];
+        ".quota-row",".quota-row-main",".reset-copy",".edit-grid",".account-settings-grid",".modal-card",".modal-actions",
+        ".workspace-nav-group",".workspace-mobile-nav",".workspace-summary-card",".workspace-link",
+        ".overview-card-heading",".overview-token-values",".overview-token-values strong",".overview-capacity-row",".overview-account-name",".overview-reset-row",".overview-reset-time"];
       for(const selector of selectors)for(const el of document.querySelectorAll(selector)){
         // Chromium retains layout geometry for closed details descendants;
         // they are not rendered. Keep the summary and every open editor.
@@ -123,33 +165,54 @@ try {
   for(const [width,height] of viewports){
     await page.setViewportSize({width,height});
     for(const theme of ["light","dark"]){
+      await go("settings");
       if(await page.locator("html").getAttribute("data-theme")!==theme){
         await page.getByRole("button",{name:theme==="dark"?"Dark mode":"Light mode",exact:true}).click();
       }
       for(const open of [true,false]){
         const toggle=page.getByRole("button",{name:open?"Open sidebar":"Close sidebar",exact:true});
         if(await toggle.count())await toggle.click();
-        await page.locator(".app-shell").waitFor();
-        if(open){
-          for(const name of ["Overview","Accounts"])assert.equal(await page.getByRole("link",{name,exact:true}).count(),1);
-          for(const name of [theme==="dark"?"Light mode":"Dark mode","Enable notifications","Keyboard shortcuts"])
-            assert.equal(await page.getByRole("button",{name,exact:true}).count(),1);
+        await page.locator(".app-shell[data-sidebar-open='"+open+"']").waitFor();
+        for(const [index,view] of views.entries()){
+          if(open){
+            if(width<=760){
+              await nav.getByRole("combobox",{name:"Workspace section"}).selectOption(view);
+            }else{
+              await nav.getByRole("link",{name:names[index],exact:true}).click();
+            }
+            await page.locator('main[data-view="'+view+'"]').waitFor();
+            if(width<=760) assert.equal(await nav.getByRole("combobox").inputValue(),view);
+            else assert.equal(await nav.locator('[aria-current="page"]').getAttribute("href"),"#"+view);
+          }else await go(view);
+          if(view==="accounts"){
+            await card.getByText("Account details",{exact:true}).click();
+            await card.getByText("Edit",{exact:true}).first().click();
+          }
+          if(view==="usage"){
+            assert.equal(await page.locator(".account-editor,.inline-editor").count(),0,"read-only quota view must not mount editors");
+            await card.getByText("Weekly",{exact:true}).waitFor();
+          }
+          if(view==="overview") assert.equal(await page.locator(".token-panel,.account-grid,.advisor-panel").count(),0);
+          if(view==="settings"){
+            assert.equal(await page.getByRole("button",{name:theme==="dark"?"Light mode":"Dark mode",exact:true}).count(),1);
+            assert.equal(await page.getByRole("button",{name:"Enable notifications",exact:true}).count(),1);
+          }
+          await verify(width+"x"+height+" "+theme+" sidebar="+open+" "+view);
+          checks++;
         }
-        await verify(width+"x"+height+" "+theme+" sidebar="+open);
-        checks++;
       }
       await page.getByRole("button",{name:"Open sidebar",exact:true}).click();
     }
-    // Verify native controls/modal at each size, including short heights.
+    await go("accounts");
     await page.getByRole("button",{name:"Add account",exact:true}).first().click();
     const modal=page.getByRole("dialog",{name:"Add account"});
     await modal.getByLabel("Provider").selectOption("google");
     await verify(width+"x"+height+" modal");
     await modal.getByRole("button",{name:"Close",exact:true}).click();
-    // Check the advisor control is operable after every resize.
+    await go("advisor");
     await advisor.getByLabel("Task").selectOption("heavy");
     await advisor.getByLabel("Task").selectOption("coding");
-    console.log("PASS responsive "+width+"x"+height+" light/dark, open/closed, modal");
+    console.log("PASS responsive "+width+"x"+height+" all workspaces, light/dark, open/closed, modal");
   }
   console.log("PASS: "+checks+" responsive layout combinations plus "+viewports.length+" modal checks.");
   await page.close();
@@ -163,9 +226,11 @@ try {
     const pending=[];
     const fixture=(enabled)=>{
       const now=new Date().toISOString();
-      const totals={inputTokens:987654321,outputTokens:0,cacheReadTokens:0,cacheWriteTokens:0,totalTokens:987654321};
+      const totals={inputTokens:987654321,outputTokens:1234,cacheReadTokens:0,cacheWriteTokens:0,totalTokens:987655555};
+      const d=new Date();
+      const day=[d.getFullYear(),String(d.getMonth()+1).padStart(2,"0"),String(d.getDate()).padStart(2,"0")].join("-");
       return {version:1,generatedAt:now,accounts:[],
-        tokens:enabled?{generatedAt:now,scope:"locally_observed",totals,providers:[{provider:"claude",totals}],daily:[],
+        tokens:enabled?{generatedAt:now,scope:"locally_observed",totals,providers:[{provider:"claude",totals}],daily:[{date:day,provider:"claude",...totals}],
           sources:[{source:"claude-code",provider:"claude",state:"ok",files:1,message:null}]}:null,
         tokenStatus:{state:enabled?"ready":"disabled",scannedAt:enabled?now:null,pending:false}};
     };
@@ -179,20 +244,28 @@ try {
       finish:(index,enabled)=>pending[index](fixture(enabled))
     };
   });
-  await racePage.goto(url,{waitUntil:"domcontentloaded"});
-  await racePage.locator(".token-hero strong").first().waitFor({timeout:30000});
+  await racePage.goto(url+"#overview",{waitUntil:"domcontentloaded"});
+  await racePage.getByTestId("overview-generated").waitFor({timeout:30000});
+  assert.equal((await racePage.getByTestId("overview-generated").getAttribute("title")).replace(/[^0-9]/g,""),"1234");
+  assert.equal((await racePage.getByTestId("overview-processed").getAttribute("title")).replace(/[^0-9]/g,""),"987655555");
   await racePage.evaluate(()=>window.__qoRace.begin());
   await racePage.waitForFunction(()=>window.__qoRace.count()===1);
   await racePage.evaluate(()=>window.__qoRace.revoke());
   await racePage.waitForFunction(()=>window.__qoRace.count()>=2);
-  await racePage.locator(".token-hero strong").first().waitFor({state:"hidden"});
+  await racePage.getByTestId("overview-generated").waitFor({state:"hidden"});
+  assert.equal(await racePage.getByTestId("overview-processed").count(),0);
   await racePage.evaluate(()=>window.__qoRace.finish(1,false));
   await racePage.getByText("Token analytics is off.",{exact:true}).waitFor();
   await racePage.evaluate(()=>window.__qoRace.finish(0,true));
   // Two animation frames allow the delayed promise and React updates to settle.
   await racePage.evaluate(()=>new Promise(resolve=>requestAnimationFrame(()=>requestAnimationFrame(resolve))));
-  assert.equal(await racePage.locator(".token-hero strong").count(),0);
+  assert.equal(await racePage.getByTestId("overview-generated").count(),0);
+  assert.equal(await racePage.getByTestId("overview-processed").count(),0);
   assert.equal(await racePage.getByText("Token analytics is off.",{exact:true}).count(),1);
+  await racePage.evaluate(()=>{window.location.hash="analytics";});
+  await racePage.locator('main[data-view="analytics"]').waitFor();
+  await racePage.getByText("Token analytics is off.",{exact:true}).waitFor();
+  assert.equal(await racePage.locator(".token-hero strong").count(),0);
   await racePage.close();
   console.log("PASS delayed IPC renderer response after consent invalidation");
 }finally{

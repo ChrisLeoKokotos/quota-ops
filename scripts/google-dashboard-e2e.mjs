@@ -63,6 +63,7 @@ try {
   await dialog.locator('input[type="datetime-local"]').nth(0).fill("2099-11-20T12:00");
   await dialog.locator('input[type="datetime-local"]').nth(1).fill("2099-11-21T12:00");
   await dialog.getByRole("button", { name: "Add account" }).click();
+  await page.locator('main[data-view="accounts"]').waitFor();
   const card = page.locator(".account-card").filter({ hasText: "Google AI Pro E2E" });
   await card.getByText("Gemini Pro · 5-hour").waitFor();
   assert.match(await card.innerText(), /manual/);
@@ -96,6 +97,7 @@ try {
     ]));
   });
   await page.reload({waitUntil:"domcontentloaded"});
+  await page.getByRole("navigation",{name:"Primary navigation"}).getByRole("link",{name:"Smart Advisor",exact:true}).click();
   const advisor=page.getByRole("region",{name:"Smart Account Advisor"});
   const recommendation=advisor.getByRole("status");
   await recommendation.getByText("Advisor-balanced",{exact:true}).waitFor();
@@ -105,7 +107,9 @@ try {
   await recommendation.getByText("No reliable recommendation",{exact:true}).waitFor();
   await advisor.getByLabel("Task").selectOption("quick");
   await recommendation.getByText("Advisor-openai",{exact:true}).waitFor();
+  await page.getByRole("navigation",{name:"Primary navigation"}).getByRole("link",{name:"Overview",exact:true}).click();
   assert.equal(await page.locator(".metric-highlight strong").innerText(),"Advisor-openai");
+  await page.getByRole("navigation",{name:"Primary navigation"}).getByRole("link",{name:"Smart Advisor",exact:true}).click();
   await advisor.getByLabel("Task").selectOption("heavy");
   await recommendation.getByText("No reliable recommendation",{exact:true}).waitFor();
   console.log("PASS: Google manual dashboard and Smart Account Advisor provider/task/freshness E2E (synthetic, no credentials).");

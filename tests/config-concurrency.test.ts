@@ -2,12 +2,12 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import { execFile } from "node:child_process";
 import { promisify } from "node:util";
-import { mkdtemp, readFile, rm } from "node:fs/promises";
+import { mkdtemp, readFile, rename, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { setTimeout as delay } from "node:timers/promises";
-import { releaseCollectorConfigLock } from "../collector/config.ts";
+import { releaseCollectorConfigLock, replaceCollectorConfigFile } from "../collector/config.ts";
 
 const exec = promisify(execFile);
 const configUrl = new URL("../collector/config.ts", import.meta.url).href;
@@ -111,5 +111,62 @@ test("configuration lock release retries only bounded transient EBUSY", async ()
       throw failure;
     }, async () => { assert.fail("non-EBUSY failure must not retry"); }), error => error === failure);
     assert.equal(calls, 1);
+  }
+});
+
+test("Windows config replacement retries the same atomic rename, preserving the old file until success", async () => {
+  const home = await mkdtemp(join(tmpdir(), "qo-config-replace-"));
+  const from = join(home, "collector.json.tmp");
+  const to = join(home, "collector.json");
+  try {
+    await writeFile(from, "new config");
+    await writeFile(to, "old config");
+    let calls = 0;
+    let pauses = 0;
+    await replaceCollectorConfigFile(from, to, async (source, destination) => {
+      assert.equal(source, from);
+      assert.equal(destination, to);
+      assert.equal(await readFile(to, "utf8"), "old config");
+      assert.equal(await readFile(from, "utf8"), "new config");
+      calls++;
+      if (calls <= 2) throw Object.assign(new Error("temporary denial"), { code: calls === 1 ? "EPERM" : "EBUSY" });
+      await rename(source, destination);
+    }, async ms => { assert.equal(ms, 50); pauses++; }, "win32");
+    assert.equal(calls, 3);
+    assert.equal(pauses, 2);
+    assert.equal(await readFile(to, "utf8"), "new config");
+    await assert.rejects(readFile(from), {code:"ENOENT"});
+  } finally { await rm(home,{recursive:true,force:true}); }
+});
+
+test("persistent Windows replacement denial propagates after five bounded pauses without deleting the old config", async () => {
+  const home = await mkdtemp(join(tmpdir(), "qo-config-replace-denied-"));
+  const from = join(home, "collector.json.tmp");
+  const to = join(home, "collector.json");
+  try {
+    await writeFile(from, "new config");
+    await writeFile(to, "old config");
+    for (const code of ["EPERM", "EBUSY"]) {
+      const error = Object.assign(new Error("denied"), { code });
+      let calls = 0;
+      let pauses = 0;
+      await assert.rejects(replaceCollectorConfigFile(from, to, async (source,destination) => {
+        assert.equal(source,from);assert.equal(destination,to);calls++;throw error;
+      }, async ms => { assert.equal(ms,50);pauses++; }, "win32"), e => e === error);
+      assert.equal(calls,6);
+      assert.equal(pauses,5);
+      assert.equal(await readFile(to,"utf8"),"old config");
+      assert.equal(await readFile(from,"utf8"),"new config");
+    }
+  } finally { await rm(home,{recursive:true,force:true}); }
+});
+
+test("config replacement does not retry unrelated errors or non-Windows failures", async () => {
+  for (const [platform,code] of [["win32","EACCES"],["win32","ENOENT"],["win32","ENOSPC"],["linux","EPERM"],["linux","EBUSY"]] as const) {
+    const error = Object.assign(new Error("denied"), {code});
+    let calls = 0;
+    await assert.rejects(replaceCollectorConfigFile("fixture.tmp","fixture.json",async()=>{calls++;throw error;},
+      async()=>{assert.fail("unexpected retry");},platform),e=>e===error);
+    assert.equal(calls,1);
   }
 });
