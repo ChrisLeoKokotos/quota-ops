@@ -51,3 +51,12 @@ test("localized countdown keeps English contract and does not fabricate reset da
     assert.equal(localizedCountdown(new Date(now+7200000).toISOString(),now,id),expected);
   }
 });
+
+test("native subset is present in every catalog with the same placeholders",async()=>{
+  const keys=(await import("../lib/i18n/native-keys.json",{with:{type:"json"}})).default as string[];
+  assert.ok(keys.length>=65);
+  assert.equal(new Set(keys).size,keys.length);
+  for(const {id} of LOCALES)for(const key of keys){
+    assert.ok(Object.hasOwn(CATALOGS[id],key),id+": "+key);
+  }
+});

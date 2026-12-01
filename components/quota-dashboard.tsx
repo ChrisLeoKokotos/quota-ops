@@ -1282,7 +1282,7 @@ function DashboardContent() {
   const pageHeadingRef = useRef<HTMLHeadingElement>(null);
   const [toasts, setToasts] = useState<Toast[]>([]);
   const [collectorState, setCollectorState] = useState<CollectorConnectionState>("checking");
-  const [collectorIssues, setCollectorIssues] = useState<string[]>([]);
+  const [collectorIssues, setCollectorIssues] = useState<CollectorAccountResult[]>([]);
   // Every configured account the collector reports without a fresh reading.
   const [collectorStates, setCollectorStates] = useState<CollectorAccountResult[]>([]);
   const [advisorFreshIds, setAdvisorFreshIds] = useState<string[]>([]);
@@ -1416,16 +1416,9 @@ function DashboardContent() {
         setCollectorStates((previous) =>
           JSON.stringify(previous) === JSON.stringify(snapshot.issues) ? previous : snapshot.issues);
         // "Not checked yet" is information, not something to fix.
-        const nextIssues = snapshot.issues.filter((issue) => issue.status !== "configured").map((issue) => {
-          // Say plainly what the person must do; last known values stay as
-          // they were (stale), never replaced by 0%.
-          const state = COLLECTOR_ISSUE_LABELS[issue.status] ?? issue.status;
-          return issue.message
-            ? `${issue.label}: ${state}. ${issue.message}`
-            : `${issue.label}: ${state}`;
-        });
+        const nextIssues = snapshot.issues.filter(issue => issue.status !== "configured");
         setCollectorIssues((previous) =>
-          previous.length === nextIssues.length && previous.every((line, index) => line === nextIssues[index])
+          JSON.stringify(previous) === JSON.stringify(nextIssues)
             ? previous
             : nextIssues);
 
@@ -1981,7 +1974,7 @@ function DashboardContent() {
           {collectorIssues.length > 0 ? (
             <div className="notice" role="status">
               <strong>{t("Collector needs attention.")}</strong>
-              <span>{collectorIssues[0]}</span>
+              <span>{collectorIssues[0]?.label}: {t(COLLECTOR_ISSUE_LABELS[collectorIssues[0]?.status ?? ""] ?? "Collector data unavailable")}{collectorIssues[0]?.message ? ". " + collectorIssues[0].message : ""}</span>
             </div>
           ) : null}
 
