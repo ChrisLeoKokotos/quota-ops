@@ -44,6 +44,10 @@ test("localized countdown keeps English contract and does not fabricate reset da
   for(const {id} of LOCALES){
     assert.equal(localizedCountdown(null,now,id),translate(id,"Unknown reset"));
     assert.equal(localizedCountdown(new Date(now-1).toISOString(),now,id),translate(id,"Reset reached"));
-    assert.ok(localizedCountdown(new Date(now+7200000).toISOString(),now,id).includes("2"));
+    // Hebrew may express two hours with a dual noun and no numeral.
+    const expected=id==="en"?"2h 0m":
+      new Intl.NumberFormat(id,{style:"unit",unit:"hour",unitDisplay:"short"}).format(2)+" "+
+      new Intl.NumberFormat(id,{style:"unit",unit:"minute",unitDisplay:"short"}).format(0);
+    assert.equal(localizedCountdown(new Date(now+7200000).toISOString(),now,id),expected);
   }
 });
