@@ -219,9 +219,9 @@ test("the renderer accepts only a well-formed scan status", () => {
 
 test("the dashboard can only ask to switch token analytics; consent stays in the native dialog", async () => {
   const preload = await readFile(new URL("../desktop/electron-ipc/preload.js", import.meta.url), "utf8");
-  // Exactly two channels, the second carrying a strict boolean.
+  // Exactly four allowlisted channels, including two display-preference calls; consent remains a strict boolean.
   assert.deepEqual([...preload.matchAll(/ipcRenderer\.invoke\("([^"]+)"/g)].map((match) => match[1]),
-    ["quotaops:snapshot", "quotaops:token-analytics"]);
+    ["quotaops:snapshot", "quotaops:locale-get", "quotaops:locale-set", "quotaops:token-analytics"]);
   assert.match(preload, /enabled === true/);
   const main = await readFile(new URL("../desktop/electron-ipc/main.js", import.meta.url), "utf8");
   const handler = main.slice(main.indexOf('ipcMain.handle("quotaops:token-analytics"'));

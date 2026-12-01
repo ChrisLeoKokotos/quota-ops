@@ -148,8 +148,8 @@ test("only a consented visible refresh opens browser windows; background is head
   assert.match(ask.slice(0, 1500), /dialog\.showMessageBox\(/);
   assert.equal((main.match(/collectorControl\("refreshVisible"\)/g) ?? []).length, 1);
   // Clear feedback while the consented run is active and when it ends.
-  assert.match(main, /collectorBusy \? \[\{ label: "Checking accounts now\.\.\.", enabled: false \}\]/);
-  assert.match(main, /title: "QuotaOps refresh finished"/);
+  assert.match(main, /collectorBusy \? \[\{ label: n\("Checking accounts now\.\.\."\), enabled: false \}\]/);
+  assert.match(main, /title: n\("QuotaOps refresh finished"\)/);
 });
 
 test("restored holds are all shown at start, even past the background retry window", () => {

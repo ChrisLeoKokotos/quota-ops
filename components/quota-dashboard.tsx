@@ -5,6 +5,7 @@ import { WorkspaceNavigation } from "./workspace-navigation";
 import { LocaleProvider, useLocale, LanguageSettings } from "./locale-provider";
 import { localizedCountdown } from "@/lib/i18n/format";
 import type { Translation, Locale } from "@/lib/i18n/catalog";
+import { translateDiagnostic } from "@/lib/i18n/diagnostics";
 import { OverviewCapacity, OverviewTokens } from "./workspace-overview";
 import { buildOverviewCapacity, buildOverviewTokens } from "@/lib/workspace-overview";
 import { workspaceViewFromHash, workspaceViewInfo, type WorkspaceView } from "@/lib/workspace-navigation";
@@ -1157,7 +1158,7 @@ function TokenAnalyticsPanel({
                       ? "—"
                       : formatTokenCount(totals?.totalTokens ?? 0,locale==="en"?undefined:locale)}
                   </strong>
-                  <small title={source?.message ?? undefined}>{sourceStateLabel(source,t,locale)}</small>
+                  <small title={source?.message ? translateDiagnostic(source.message,locale) : undefined}>{sourceStateLabel(source,t,locale)}</small>
                 </div>
               );
             })}
@@ -1244,7 +1245,7 @@ function TokenAnalyticsPanel({
             {analytics.sources.map(source=>coverageLine(source,t,locale)).filter(Boolean).map((line) => ` ${line}.`).join("")}
             {analytics.sources
               .filter((source) => source.state === "partial" && source.message)
-              .map((source) => ` ${source.message}`)
+              .map((source) => ` ${source.message ? translateDiagnostic(source.message,locale) : ""}`)
               .join("")}
           </p>
           {canSwitch ? (
@@ -1668,12 +1669,12 @@ function DashboardContent() {
 
       if (name === "NotAllowedError" || name === "SecurityError") {
         showToast(
-          "Microphone access is blocked. Allow microphone permission for localhost in your browser, then try again.",
+          t("Microphone access is blocked. Allow microphone permission for localhost in your browser, then try again."),
         );
       } else if (name === "NotFoundError") {
-        showToast("No microphone was detected on this device.");
+        showToast(t("No microphone was detected on this device."));
       } else {
-        showToast("Could not access the microphone. Check your browser and Windows microphone settings.");
+        showToast(t("Could not access the microphone. Check your browser and Windows microphone settings."));
       }
 
       return false;
@@ -1694,7 +1695,7 @@ function DashboardContent() {
 
     if (!Recognition) {
       showToast(
-        "Voice input is not supported by this browser. Try the latest Chrome or Edge.",
+        t("Voice input is not supported by this browser. Try the latest Chrome or Edge."),
       );
       return;
     }
@@ -1715,13 +1716,13 @@ function DashboardContent() {
 
     recognition.onstart = () => {
       setListening(true);
-      showToast('Listening… Try: "Dev 1 weekly 82".');
+      showToast(t('Listening… Try: "Dev 1 weekly 82".'));
     };
 
     recognition.onresult = (event) => {
       const transcript = event.results[0]?.[0]?.transcript?.trim() ?? "";
       if (!transcript) {
-        showToast("I did not catch any speech. Try again and speak close to the microphone.");
+        showToast(t("I did not catch any speech. Try again and speak close to the microphone."));
         return;
       }
 
@@ -1729,7 +1730,7 @@ function DashboardContent() {
 
       if (!command) {
         showToast(
-          `Heard: "${transcript}". Try: "Dev 1 weekly 82" or "Dev 2 five hour 40".`,
+          t('Heard: "{transcript}". Try: "Dev 1 weekly 82" or "Dev 2 five hour 40".',{transcript}),
         );
         return;
       }
@@ -1750,7 +1751,7 @@ function DashboardContent() {
       );
 
       showToast(
-        `Updated ${command.accountLabel} ${voiceWindowLabel(command.windowLabel)} to ${command.usedPercent}%.`,
+        t("Updated {account} {window} to {percent}%.",{account:command.accountLabel,window:t(voiceWindowLabel(command.windowLabel)),percent:command.usedPercent}),
       );
     };
 
@@ -1759,21 +1760,21 @@ function DashboardContent() {
 
       const copy: Record<string, string> = {
         "not-allowed":
-          "Microphone permission was denied. Allow microphone access for localhost and try again.",
+          t("Microphone permission was denied. Allow microphone access for localhost and try again."),
         "service-not-allowed":
-          "The browser speech-recognition service is blocked or unavailable.",
+          t("The browser speech-recognition service is blocked or unavailable."),
         "audio-capture":
-          "The browser could not capture microphone audio. Check Windows microphone permissions.",
+          t("The browser could not capture microphone audio. Check Windows microphone permissions."),
         "no-speech":
-          "No speech was detected. Try again and speak after Listening appears.",
+          t("No speech was detected. Try again and speak after Listening appears."),
         network:
-          "Speech recognition could not reach the browser speech service. Voice input may require internet access.",
-        aborted: "Voice input was stopped.",
+          t("Speech recognition could not reach the browser speech service. Voice input may require internet access."),
+        aborted: t("Voice input was stopped."),
       };
 
       showToast(
         copy[event.error] ??
-          `Voice input failed (${event.error}). Try Chrome/Edge and check microphone permissions.`,
+          t("Voice input failed ({error}). Try Chrome/Edge and check microphone permissions.",{error:event.error}),
       );
     };
 
@@ -1785,7 +1786,7 @@ function DashboardContent() {
       recognition.start();
     } catch {
       setListening(false);
-      showToast("Voice input could not start. Wait a moment and try again.");
+      showToast(t("Voice input could not start. Wait a moment and try again."));
     }
   };
 
@@ -1974,7 +1975,7 @@ function DashboardContent() {
           {collectorIssues.length > 0 ? (
             <div className="notice" role="status">
               <strong>{t("Collector needs attention.")}</strong>
-              <span>{collectorIssues[0]?.label}: {t(COLLECTOR_ISSUE_LABELS[collectorIssues[0]?.status ?? ""] ?? "Collector data unavailable")}{collectorIssues[0]?.message ? ". " + collectorIssues[0].message : ""}</span>
+              <span>{collectorIssues[0]?.label}: {t(COLLECTOR_ISSUE_LABELS[collectorIssues[0]?.status ?? ""] ?? "Collector data unavailable")}{collectorIssues[0]?.message ? ". " + translateDiagnostic(collectorIssues[0].message,locale) : ""}</span>
             </div>
           ) : null}
 
