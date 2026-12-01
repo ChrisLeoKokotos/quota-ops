@@ -26,6 +26,9 @@ export interface SnapshotTransport {
 export interface QuotaOpsBridge {
   readonly version: 1;
   getSnapshot(): Promise<unknown>;
+  /** Locale only: no arbitrary file or IPC access. */
+  getLocale?(): Promise<unknown>;
+  setLocale?(locale: string): Promise<unknown>;
   /**
    * Ask to switch token analytics. Turning it on opens the native consent
    * dialog; resolves to { status: "on" | "off" | "cancelled" | "busy" | "error" }.
