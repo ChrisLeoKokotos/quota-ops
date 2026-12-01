@@ -2,6 +2,8 @@
 
 import { FormEvent, useEffect, useMemo, useRef, useState } from "react";
 import { WorkspaceNavigation } from "./workspace-navigation";
+import { OverviewCapacity, OverviewTokens } from "./workspace-overview";
+import { buildOverviewCapacity, buildOverviewTokens } from "@/lib/workspace-overview";
 import { workspaceViewFromHash, workspaceViewInfo, type WorkspaceView } from "@/lib/workspace-navigation";
 
 import {
@@ -1602,6 +1604,11 @@ export function QuotaDashboard() {
     );
   }, [accounts, nowMs]);
 
+  const overviewCapacity = useMemo(() => buildOverviewCapacity(accounts, statusOnlyStates, advisorFreshIds, collectorState, nowMs),
+    [accounts, statusOnlyStates, advisorFreshIds, collectorState, nowMs]);
+  const overviewTokens = useMemo(() => buildOverviewTokens(tokenAnalytics, tokenStatus, collectorState, nowMs),
+    [tokenAnalytics, tokenStatus, collectorState, nowMs]);
+
   const updateAccount = (next: QuotaAccount) => {
     setAccounts((current) =>
       current.map(account => applyAccountEdit(account, next)),
@@ -1880,15 +1887,15 @@ export function QuotaDashboard() {
           <section className="metrics" aria-label="Capacity summary">
             <div className="metric">
               <span>Available now</span>
-              <strong>{summary.available}<small> / {accounts.length + statusOnlyStates.length}</small></strong>
+              <strong>{overviewCapacity.counts.available}<small> / {overviewCapacity.total}</small></strong>
             </div>
             <div className="metric">
               <span>Low capacity</span>
-              <strong>{summary.low}</strong>
+              <strong>{overviewCapacity.counts.low}</strong>
             </div>
             <div className="metric">
               <span>At limit</span>
-              <strong>{summary.limited}</strong>
+              <strong>{overviewCapacity.counts.limited}</strong>
             </div>
             <div className="metric metric-highlight">
               <span>Recommended</span>
@@ -1896,9 +1903,11 @@ export function QuotaDashboard() {
             </div>
           </section>
 
+          {overviewCapacity.counts.attention > 0 ? <p className="overview-attention">{overviewCapacity.counts.attention} account{overviewCapacity.counts.attention === 1 ? "" : "s"} need current readings or setup. Not counted as available. <a className="workspace-link" href="#accounts">Review accounts</a></p> : null}
           <section className="overview-grid" aria-label="Workspace highlights">
             <article className="workspace-summary-card">
-              <h2>Smart Account Advisor</h2>
+              <div className="overview-card-heading"><h2>Smart Account Advisor</h2><span className="overview-meta">{TASKS[advisorTask].label}</span></div>
+              <p>{providerLabel(selectedProvider)} · {TASKS[advisorTask].reserve}% reserve per window</p>
               <div className="advisor-status" role="status" aria-label={advisor.recommended ? "Recommended account: " + advisor.recommended.account.label + "; tightest remaining quota: " + advisor.recommended.remaining.toFixed(1) + "%" : "No reliable recommendation"}>
                 <strong>{recommended ? recommended.label : "No reliable recommendation"}</strong>
                 <span>{advisor.recommended ? advisor.recommended.reason : "Refresh quota readings or choose a less demanding task."}</span>
@@ -1906,18 +1915,8 @@ export function QuotaDashboard() {
               </div>
               <a className="workspace-link" href="#advisor">Open Smart Advisor</a>
             </article>
-            <article className="workspace-summary-card">
-              <h2>Usage &amp; Quotas</h2>
-              <strong>{accounts.length + statusOnlyStates.length} tracked account{accounts.length + statusOnlyStates.length === 1 ? "" : "s"}</strong>
-              <p>Inspect quota windows and reset times. Readings reflect the last reported state.</p>
-              <a className="workspace-link" href="#usage">View quota windows</a>
-            </article>
-            <article className="workspace-summary-card">
-              <h2>Token Analytics</h2>
-              <strong>{tokenPanelState(tokenAnalytics, tokenStatus, collectorState) === "disabled" ? "Token analytics is off." : TOKEN_STATE_LABELS[tokenPanelState(tokenAnalytics, tokenStatus, collectorState)]}</strong>
-              <p>Detailed generated and processed tokens, source coverage and history are available in Analytics.</p>
-              <a className="workspace-link" href="#analytics">Open Token Analytics</a>
-            </article>
+            <OverviewTokens tokens={overviewTokens} />
+            <OverviewCapacity capacity={overviewCapacity} nowMs={nowMs} />
           </section>
           </> : null}
 

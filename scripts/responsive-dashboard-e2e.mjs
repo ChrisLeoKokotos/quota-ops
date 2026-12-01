@@ -94,6 +94,12 @@ try {
   // Two headline numbers: generated (output) and total processed, both exact.
   assert.match(await page.locator(".token-hero-pair > div").nth(0).locator("small").innerText(), /999[,\s.]999[,\s.]999[,\s.]999/);
   assert.match(await page.locator(".token-hero-pair > div").nth(1).locator("small").innerText(), /8[,\s.]999[,\s.]999[,\s.]999[,\s.]999/);
+  await go("overview");
+  const capacity=page.getByRole("article",{name:"Account capacity"});
+  await capacity.getByRole("progressbar",{name:longLabel+" · LongQuotaWindow".repeat(4)+" used",exact:true}).waitFor();
+  assert.equal(await capacity.getByRole("progressbar",{name:longLabel+" · LongQuotaWindow".repeat(4)+" used",exact:true}).getAttribute("aria-valuenow"),"10");
+  assert.equal(await page.getByRole("article",{name:"Upcoming quota resets"}).locator(".overview-reset-row").count(),5);
+  assert.equal(await capacity.getByText("example.invalid",{exact:false}).count(),0);
   await go("accounts");
   const card=page.locator(".account-card").filter({hasText:longLabel});
   await card.getByText("Account details",{exact:true}).click();
@@ -110,7 +116,8 @@ try {
         ".token-hero strong",".token-hero small",".token-breakdown strong",".token-source-card",".token-source-card strong",
         ".token-range",".token-total strong",".account-card",".account-header",".account-header h2",".account-header p",
         ".quota-row",".quota-row-main",".reset-copy",".edit-grid",".account-settings-grid",".modal-card",".modal-actions",
-        ".workspace-nav-group",".workspace-mobile-nav",".workspace-summary-card",".workspace-link"];
+        ".workspace-nav-group",".workspace-mobile-nav",".workspace-summary-card",".workspace-link",
+        ".overview-card-heading",".overview-token-values",".overview-token-values strong",".overview-capacity-row",".overview-account-name",".overview-reset-row",".overview-reset-time"];
       for(const selector of selectors)for(const el of document.querySelectorAll(selector)){
         // Chromium retains layout geometry for closed details descendants;
         // they are not rendered. Keep the summary and every open editor.
@@ -205,9 +212,11 @@ try {
     const pending=[];
     const fixture=(enabled)=>{
       const now=new Date().toISOString();
-      const totals={inputTokens:987654321,outputTokens:0,cacheReadTokens:0,cacheWriteTokens:0,totalTokens:987654321};
+      const totals={inputTokens:987654321,outputTokens:1234,cacheReadTokens:0,cacheWriteTokens:0,totalTokens:987655555};
+      const d=new Date();
+      const day=[d.getFullYear(),String(d.getMonth()+1).padStart(2,"0"),String(d.getDate()).padStart(2,"0")].join("-");
       return {version:1,generatedAt:now,accounts:[],
-        tokens:enabled?{generatedAt:now,scope:"locally_observed",totals,providers:[{provider:"claude",totals}],daily:[],
+        tokens:enabled?{generatedAt:now,scope:"locally_observed",totals,providers:[{provider:"claude",totals}],daily:[{date:day,provider:"claude",...totals}],
           sources:[{source:"claude-code",provider:"claude",state:"ok",files:1,message:null}]}:null,
         tokenStatus:{state:enabled?"ready":"disabled",scannedAt:enabled?now:null,pending:false}};
     };
@@ -221,20 +230,28 @@ try {
       finish:(index,enabled)=>pending[index](fixture(enabled))
     };
   });
-  await racePage.goto(url+"#analytics",{waitUntil:"domcontentloaded"});
-  await racePage.locator(".token-hero strong").first().waitFor({timeout:30000});
+  await racePage.goto(url+"#overview",{waitUntil:"domcontentloaded"});
+  await racePage.getByTestId("overview-generated").waitFor({timeout:30000});
+  assert.equal((await racePage.getByTestId("overview-generated").getAttribute("title")).replace(/[^0-9]/g,""),"1234");
+  assert.equal((await racePage.getByTestId("overview-processed").getAttribute("title")).replace(/[^0-9]/g,""),"987655555");
   await racePage.evaluate(()=>window.__qoRace.begin());
   await racePage.waitForFunction(()=>window.__qoRace.count()===1);
   await racePage.evaluate(()=>window.__qoRace.revoke());
   await racePage.waitForFunction(()=>window.__qoRace.count()>=2);
-  await racePage.locator(".token-hero strong").first().waitFor({state:"hidden"});
+  await racePage.getByTestId("overview-generated").waitFor({state:"hidden"});
+  assert.equal(await racePage.getByTestId("overview-processed").count(),0);
   await racePage.evaluate(()=>window.__qoRace.finish(1,false));
   await racePage.getByText("Token analytics is off.",{exact:true}).waitFor();
   await racePage.evaluate(()=>window.__qoRace.finish(0,true));
   // Two animation frames allow the delayed promise and React updates to settle.
   await racePage.evaluate(()=>new Promise(resolve=>requestAnimationFrame(()=>requestAnimationFrame(resolve))));
-  assert.equal(await racePage.locator(".token-hero strong").count(),0);
+  assert.equal(await racePage.getByTestId("overview-generated").count(),0);
+  assert.equal(await racePage.getByTestId("overview-processed").count(),0);
   assert.equal(await racePage.getByText("Token analytics is off.",{exact:true}).count(),1);
+  await racePage.evaluate(()=>{window.location.hash="analytics";});
+  await racePage.locator('main[data-view="analytics"]').waitFor();
+  await racePage.getByText("Token analytics is off.",{exact:true}).waitFor();
+  assert.equal(await racePage.locator(".token-hero strong").count(),0);
   await racePage.close();
   console.log("PASS delayed IPC renderer response after consent invalidation");
 }finally{
