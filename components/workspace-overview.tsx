@@ -1,6 +1,6 @@
 "use client";
 
-import { localizedCountdown, localizedNumber } from "@/lib/i18n/format";
+import { localizedCountdown, localizedNumber, localizedWindowLabel, localizedPercent } from "@/lib/i18n/format";
 import { useLocale } from "./locale-provider";
 import { formatExactTokens, formatTokenCount } from "@/lib/token-analytics";
 import type { buildOverviewCapacity, buildOverviewTokens } from "@/lib/workspace-overview";
@@ -50,12 +50,12 @@ export function OverviewCapacity({ capacity, nowMs }: { capacity: Capacity; nowM
         {capacity.rows.length ? <ul className="overview-capacity-list">
           {capacity.rows.map(row => (
             <li className="overview-capacity-row" key={row.id} data-status={row.status}>
-              <div className="overview-account-name"><strong>{row.label}</strong><span>{row.window ? t(row.window.label) : t(row.message ?? "Unknown")}</span></div>
+              <div className="overview-account-name"><strong><bdi>{row.label}</bdi></strong><span>{row.window ? localizedWindowLabel(row.window.label,locale) : t(row.message ?? "Unknown")}</span></div>
               {row.window ? <>
-                <div className="overview-meter" role="progressbar" aria-label={t("{account} · {window} used",{account:row.label,window:t(row.window.label)})} aria-valuemin={0} aria-valuemax={100} aria-valuenow={row.window.usedPercent}>
+                <div className="overview-meter" role="progressbar" aria-label={t("{account} · {window} used",{account:row.label,window:localizedWindowLabel(row.window.label,locale)})} aria-valuemin={0} aria-valuemax={100} aria-valuenow={row.window.usedPercent}>
                   <span style={{width:row.window.usedPercent + "%"}} />
                 </div>
-                <span className="overview-percentage">{locale==="en"?row.window.usedPercent+"%":new Intl.NumberFormat(locale,{style:"percent",maximumFractionDigits:2}).format(row.window.usedPercent/100)}</span>
+                <span className="overview-percentage">{localizedPercent(row.window.usedPercent,locale)}</span>
               </> : <span className="overview-unknown">{t("Unknown")}</span>}
             </li>
           ))}
@@ -72,7 +72,7 @@ export function OverviewCapacity({ capacity, nowMs }: { capacity: Capacity; nowM
           {capacity.resets.map(reset => (
             <li key={JSON.stringify([reset.accountId,reset.windowId])} className="overview-reset-row">
               <span className="overview-reset-dot" aria-hidden="true"/>
-              <div className="overview-account-name"><strong>{reset.label}</strong><span>{t(reset.windowLabel)}</span></div>
+              <div className="overview-account-name"><strong><bdi>{reset.label}</bdi></strong><span>{localizedWindowLabel(reset.windowLabel,locale)}</span></div>
               <div className="overview-reset-time"><strong>{localizedCountdown(reset.resetAt,nowMs,locale)}</strong><time dateTime={reset.resetAt}>{new Date(reset.at).toLocaleString(locale==="en"?undefined:locale,{month:"short",day:"numeric",hour:"2-digit",minute:"2-digit"})}</time></div>
             </li>
           ))}

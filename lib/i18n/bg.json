@@ -21,7 +21,6 @@
   "Primary navigation": "Основна навигация",
   "Workspace section": "Раздел на работното пространство",
   "Language": "Език",
-  "Choose your display language. Some screens still use English in this preview.": "Изберете език на интерфейса. Някои екрани в тази предварителна версия все още са на английски.",
   "QuotaOps workspace": "Работно пространство QuotaOps",
   "Close sidebar": "Затваряне на страничната лента",
   "Open sidebar": "Отваряне на страничната лента",
@@ -380,5 +379,7 @@
   "Very large {source} records skipped: {count}; totals may be slightly low.": "Пропуснати много големи записи на {source}: {count}; сумите може да са леко занижени.",
   "{source} history scanning is turned off. QuotaOps did not read these files.": "Сканирането на историята на {source} е изключено. QuotaOps не е чел файловете.",
   "Not checked yet in this session.": "Все още непроверен в тази сесия.",
-  "Additional technical details may be in English.": "Допълнителните технически подробности може да са на английски."
+  "Additional technical details may be in English.": "Допълнителните технически подробности може да са на английски.",
+  "Choose your display language. Technical provider messages may remain in their original language.": "Изберете език на интерфейса. Техническите съобщения от доставчиците може да останат на оригиналния език.",
+  "{window} limit": "Лимит {window}"
 }

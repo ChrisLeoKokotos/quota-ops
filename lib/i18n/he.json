@@ -21,7 +21,6 @@
   "Primary navigation": "ניווט ראשי",
   "Workspace section": "מדור בסביבת העבודה",
   "Language": "שפה",
-  "Choose your display language. Some screens still use English in this preview.": "בחרו שפת תצוגה. חלק מהמסכים בתצוגה המקדימה עדיין באנגלית.",
   "QuotaOps workspace": "סביבת העבודה של QuotaOps",
   "Close sidebar": "סגירת סרגל צד",
   "Open sidebar": "פתיחת סרגל צד",
@@ -380,5 +379,7 @@
   "Very large {source} records skipped: {count}; totals may be slightly low.": "רשומות {source} גדולות מאוד שדולגו: {count}; הסיכומים עשויים להיות מעט נמוכים.",
   "{source} history scanning is turned off. QuotaOps did not read these files.": "סריקת היסטוריית {source} כבויה. QuotaOps לא קרא קבצים אלה.",
   "Not checked yet in this session.": "טרם נבדק בהפעלה זו.",
-  "Additional technical details may be in English.": "פרטים טכניים נוספים עשויים להיות באנגלית."
+  "Additional technical details may be in English.": "פרטים טכניים נוספים עשויים להיות באנגלית.",
+  "Choose your display language. Technical provider messages may remain in their original language.": "בחרו את שפת התצוגה. הודעות טכניות של ספקים עשויות להישאר בשפת המקור.",
+  "{window} limit": "מגבלת {window}"
 }

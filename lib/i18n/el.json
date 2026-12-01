@@ -21,7 +21,6 @@
   "Primary navigation": "Κύρια πλοήγηση",
   "Workspace section": "Ενότητα εργασίας",
   "Language": "Γλώσσα",
-  "Choose your display language. Some screens still use English in this preview.": "Επιλέξτε γλώσσα εμφάνισης. Ορισμένες οθόνες παραμένουν στα αγγλικά σε αυτήν την προεπισκόπηση.",
   "QuotaOps workspace": "Χώρος εργασίας QuotaOps",
   "Close sidebar": "Κλείσιμο πλευρικού μενού",
   "Open sidebar": "Άνοιγμα πλευρικού μενού",
@@ -380,5 +379,7 @@
   "Very large {source} records skipped: {count}; totals may be slightly low.": "Παραλείφθηκαν πολύ μεγάλες εγγραφές {source}: {count}· τα σύνολα μπορεί να είναι ελαφρώς χαμηλότερα.",
   "{source} history scanning is turned off. QuotaOps did not read these files.": "Η σάρωση ιστορικού {source} είναι απενεργοποιημένη. Το QuotaOps δεν διάβασε τα αρχεία.",
   "Not checked yet in this session.": "Δεν έχει ελεγχθεί ακόμη στην τρέχουσα συνεδρία.",
-  "Additional technical details may be in English.": "Οι πρόσθετες τεχνικές λεπτομέρειες μπορεί να είναι στα αγγλικά."
+  "Additional technical details may be in English.": "Οι πρόσθετες τεχνικές λεπτομέρειες μπορεί να είναι στα αγγλικά.",
+  "Choose your display language. Technical provider messages may remain in their original language.": "Επιλέξτε τη γλώσσα εμφάνισης. Τα τεχνικά μηνύματα των παρόχων μπορεί να παραμένουν στην αρχική γλώσσα.",
+  "{window} limit": "Όριο {window}"
 }

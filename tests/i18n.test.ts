@@ -60,3 +60,23 @@ test("native subset is present in every catalog with the same placeholders",asyn
     assert.ok(Object.hasOwn(CATALOGS[id],key),id+": "+key);
   }
 });
+
+test("localized window labels preserve user-defined model names",async()=>{
+  const {localizedWindowLabel,localizedPercent}=await import("../lib/i18n/format.ts");
+  for(const {id} of LOCALES){
+    assert.equal(localizedWindowLabel("Gemini Test · Weekly",id),"Gemini Test · "+translate(id,"Weekly"));
+    assert.equal(localizedWindowLabel("Accounts",id),"Accounts");
+    assert.equal(localizedWindowLabel("Weekly",id),translate(id,"Weekly"));
+    assert.ok(localizedPercent(34.5,id).length>0);
+  }
+});
+test("known diagnostics preserve counts and unknown provider copy remains intact",async()=>{
+  const {translateDiagnostic}=await import("../lib/i18n/diagnostics.ts");
+  for(const {id} of LOCALES){
+    const text=translateDiagnostic("9 session file(s) could not be read.",id);
+    assert.ok(text.includes("9"));
+    if(id!=="en")assert.notEqual(text,"9 session file(s) could not be read.");
+    const unknown="External error: unknown provider format";
+    assert.ok(translateDiagnostic(unknown,id).includes(unknown));
+  }
+});

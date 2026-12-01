@@ -3,7 +3,7 @@
 import { FormEvent, useEffect, useMemo, useRef, useState } from "react";
 import { WorkspaceNavigation } from "./workspace-navigation";
 import { LocaleProvider, useLocale, LanguageSettings } from "./locale-provider";
-import { localizedCountdown } from "@/lib/i18n/format";
+import { localizedCountdown, localizedWindowLabel, localizedPercent, localizedNumber } from "@/lib/i18n/format";
 import type { Translation, Locale } from "@/lib/i18n/catalog";
 import { translateDiagnostic } from "@/lib/i18n/diagnostics";
 import { OverviewCapacity, OverviewTokens } from "./workspace-overview";
@@ -469,8 +469,8 @@ function QuotaRow({
     <section className="quota-row">
       <div className="quota-row-main">
         <div className="quota-copy">
-          <span className="quota-title">{t(title)}</span>
-          <strong>{value}%</strong>
+          <span className="quota-title">{localizedWindowLabel(title,locale)}</span>
+          <strong>{localizedPercent(value,locale)}</strong>
         </div>
         <UsageBar value={value} state={state} />
       </div>
@@ -558,7 +558,7 @@ function CollectorStatusCard({ state }: { state: CollectorAccountResult }) {
       <header className="account-header">
         <div>
           <div className="account-name-row">
-            <h2>{state.label}</h2>
+            <h2><bdi>{state.label}</bdi></h2>
           </div>
           <p>{t("Auto-sync")} · {lastSuccessCopy(state,t,locale)}</p>
         </div>
@@ -613,13 +613,13 @@ function AccountCard({
       <header className="account-header">
         <div>
           <div className="account-name-row">
-            <h2>{account.label}</h2>
+            <h2><bdi>{account.label}</bdi></h2>
             {recommended ? <span className="recommended">{t("Recommended")}</span> : null}
           </div>
           <p>
             {providerLabel(account.provider)} {account.plan} · {t(account.source === "collector" ? "auto-synced" : "manual")} · {t("updated {time}",{time:formatUpdatedAt(account.updatedAt,locale==="en"?undefined:locale)})}
           </p>
-          {!readOnly && account.email ? <p>{account.email}</p> : null}
+          {!readOnly && account.email ? <p><bdi>{account.email}</bdi></p> : null}
           {collectorState ? (
             <p data-collector-state={collectorState.status}>
               {t("Latest check: {status} · showing last known values from {time}",{status:t(COLLECTOR_ISSUE_LABELS[collectorState.status] ?? collectorState.status),time:formatUpdatedAt(account.updatedAt,locale==="en"?undefined:locale)})}
@@ -1516,7 +1516,7 @@ function DashboardContent() {
 
     for (const event of due) {
       seenResetsRef.current.add(event.key);
-      const message = t("{account}: {window} reset is due.",{account:event.accountLabel,window:t(resetWindowLabel(event.windowLabel))});
+      const message = t("{account}: {window} reset is due.",{account:event.accountLabel,window:locale==="en"?resetWindowLabel(event.windowLabel):t("{window} limit",{window:localizedWindowLabel(event.windowLabel,locale)})});
       setToasts((current) => [...current, { id: event.key, message }]);
 
       if ("Notification" in window && Notification.permission === "granted") {
@@ -1751,7 +1751,7 @@ function DashboardContent() {
       );
 
       showToast(
-        t("Updated {account} {window} to {percent}%.",{account:command.accountLabel,window:t(voiceWindowLabel(command.windowLabel)),percent:command.usedPercent}),
+        t("Updated {account} {window} to {percent}%.",{account:command.accountLabel,window:localizedWindowLabel(voiceWindowLabel(command.windowLabel),locale),percent:command.usedPercent}),
       );
     };
 
@@ -1883,15 +1883,15 @@ function DashboardContent() {
           <section className="metrics" aria-label={t("Capacity summary")}>
             <div className="metric">
               <span>{t("Available now")}</span>
-              <strong>{overviewCapacity.counts.available}<small> / {overviewCapacity.total}</small></strong>
+              <strong>{localizedNumber(overviewCapacity.counts.available,locale)}<small> / {localizedNumber(overviewCapacity.total,locale)}</small></strong>
             </div>
             <div className="metric">
               <span>{t("Low capacity")}</span>
-              <strong>{overviewCapacity.counts.low}</strong>
+              <strong>{localizedNumber(overviewCapacity.counts.low,locale)}</strong>
             </div>
             <div className="metric">
               <span>{t("At limit")}</span>
-              <strong>{overviewCapacity.counts.limited}</strong>
+              <strong>{localizedNumber(overviewCapacity.counts.limited,locale)}</strong>
             </div>
             <div className="metric metric-highlight">
               <span>{t("Recommended")}</span>
@@ -2019,7 +2019,7 @@ function DashboardContent() {
                           <strong>{account.label}</strong>
                           <span>
                             {blocked
-                              ? t("{window} quota is maxed. {time} remaining.",{window:t(blocked.label),time:localizedCountdown(blocked.resetAt,nowMs,locale)})
+                              ? t("{window} quota is maxed. {time} remaining.",{window:localizedWindowLabel(blocked.label,locale),time:localizedCountdown(blocked.resetAt,nowMs,locale)})
                               : t("One or more quota windows are at their limit.")}
                           </span>
                         </div>

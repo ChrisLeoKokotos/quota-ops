@@ -21,7 +21,6 @@
   "Primary navigation": "Navigation principale",
   "Workspace section": "Section de travail",
   "Language": "Langue",
-  "Choose your display language. Some screens still use English in this preview.": "Choisissez la langue d’affichage. Certains écrans restent en anglais dans cet aperçu.",
   "QuotaOps workspace": "Espace QuotaOps",
   "Close sidebar": "Fermer la barre latérale",
   "Open sidebar": "Ouvrir la barre latérale",
@@ -380,5 +379,7 @@
   "Very large {source} records skipped: {count}; totals may be slightly low.": "Très grands relevés {source} ignorés : {count} ; les totaux peuvent être légèrement sous-estimés.",
   "{source} history scanning is turned off. QuotaOps did not read these files.": "L’analyse de l’historique {source} est désactivée. QuotaOps n’a pas lu ces fichiers.",
   "Not checked yet in this session.": "Pas encore vérifié dans cette session.",
-  "Additional technical details may be in English.": "Les détails techniques supplémentaires peuvent être en anglais."
+  "Additional technical details may be in English.": "Les détails techniques supplémentaires peuvent être en anglais.",
+  "Choose your display language. Technical provider messages may remain in their original language.": "Choisissez la langue d’affichage. Les messages techniques des fournisseurs peuvent rester dans leur langue d’origine.",
+  "{window} limit": "Limite {window}"
 }

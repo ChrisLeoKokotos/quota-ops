@@ -21,7 +21,6 @@
   "Primary navigation": "Ana gezinme",
   "Workspace section": "Çalışma alanı bölümü",
   "Language": "Dil",
-  "Choose your display language. Some screens still use English in this preview.": "Görüntüleme dilini seçin. Bu önizlemede bazı ekranlar hâlâ İngilizcedir.",
   "QuotaOps workspace": "QuotaOps çalışma alanı",
   "Close sidebar": "Kenar çubuğunu kapat",
   "Open sidebar": "Kenar çubuğunu aç",
@@ -380,5 +379,7 @@
   "Very large {source} records skipped: {count}; totals may be slightly low.": "Atlanan çok büyük {source} kaydı: {count}; toplamlar biraz düşük olabilir.",
   "{source} history scanning is turned off. QuotaOps did not read these files.": "{source} geçmiş taraması kapalı. QuotaOps bu dosyaları okumadı.",
   "Not checked yet in this session.": "Bu oturumda henüz kontrol edilmedi.",
-  "Additional technical details may be in English.": "Ek teknik ayrıntılar İngilizce olabilir."
+  "Additional technical details may be in English.": "Ek teknik ayrıntılar İngilizce olabilir.",
+  "Choose your display language. Technical provider messages may remain in their original language.": "Görüntüleme dilini seçin. Sağlayıcıların teknik mesajları özgün dilinde kalabilir.",
+  "{window} limit": "{window} sınırı"
 }

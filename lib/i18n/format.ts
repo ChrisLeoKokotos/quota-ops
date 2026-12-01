@@ -14,3 +14,15 @@ export function localizedCountdown(resetAt:string|null,nowMs:number,locale:Local
   const unit=(value:number,name:string)=>new Intl.NumberFormat(locale,{style:"unit",unit:name,unitDisplay:"short"}).format(value);
   return [days?unit(days,"day"):"",days||hours?unit(hours,"hour"):"",unit(minutes,"minute")].filter(Boolean).join(" ");
 }
+
+/** Translate known window labels, not arbitrary account/model names. */
+export function localizedWindowLabel(label:string,locale:Locale):string {
+  if(locale==="en")return label;
+  if(label==="Weekly"||label==="5-hour")return translate(locale,label);
+  const match=label.match(/^(.*) · (Weekly|5-hour)$/);
+  if(match)return match[1]+" · "+translate(locale,match[2]!);
+  return label;
+}
+export function localizedPercent(value:number,locale:Locale):string {
+  return locale==="en"?value+"%":new Intl.NumberFormat(locale,{style:"percent",maximumFractionDigits:2}).format(value/100);
+}

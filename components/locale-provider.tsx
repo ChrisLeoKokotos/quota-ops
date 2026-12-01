@@ -67,7 +67,7 @@ export function LanguageSettings(){
   const {locale,setLocale,t,ready,busy,failed}=useLocale();
   return <section className="workspace-summary-card" aria-label={t("Language")}>
     <h2>{t("Language")}</h2>
-    <p>{t("Choose your display language. Some screens still use English in this preview.")}</p>
+    <p>{t("Choose your display language. Technical provider messages may remain in their original language.")}</p>
     <select className="locale-select" data-testid="display-language" aria-label={t("Language")} value={locale} disabled={!ready||busy} onChange={event=>setLocale(parseLocale(event.target.value))}>
       {LOCALES.map(item=><option key={item.id} value={item.id} lang={item.id} dir={localeDirection(item.id)}>{item.name}</option>)}
     </select>

@@ -21,7 +21,6 @@
   "Primary navigation": "Primary navigation",
   "Workspace section": "Workspace section",
   "Language": "Language",
-  "Choose your display language. Some screens still use English in this preview.": "Choose your display language. Some screens still use English in this preview.",
   "QuotaOps workspace": "QuotaOps workspace",
   "Close sidebar": "Close sidebar",
   "Open sidebar": "Open sidebar",
@@ -380,5 +379,7 @@
   "Very large {source} records skipped: {count}; totals may be slightly low.": "Very large {source} records skipped: {count}; totals may be slightly low.",
   "{source} history scanning is turned off. QuotaOps did not read these files.": "{source} history scanning is turned off. QuotaOps did not read these files.",
   "Not checked yet in this session.": "Not checked yet in this session.",
-  "Additional technical details may be in English.": "Additional technical details may be in English."
+  "Additional technical details may be in English.": "Additional technical details may be in English.",
+  "Choose your display language. Technical provider messages may remain in their original language.": "Choose your display language. Technical provider messages may remain in their original language.",
+  "{window} limit": "{window} limit"
 }
