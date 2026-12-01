@@ -9,6 +9,7 @@
   "files": [
     "package.json",
     "main.js",
+    "locale.js",
     "preload.js",
     "security.js",
     "scheduler.js",

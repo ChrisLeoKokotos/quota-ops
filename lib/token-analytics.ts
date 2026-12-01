@@ -263,10 +263,10 @@ export function summarizeTokenRange(
   };
 }
 
-export function formatTokenCount(value: number): string {
+export function formatTokenCount(value: number, locale?: string): string {
   if (!Number.isFinite(value) || value <= 0) return "0";
 
-  return new Intl.NumberFormat(undefined, {
+  return new Intl.NumberFormat(locale, {
     notation: value >= 1_000 ? "compact" : "standard",
     maximumFractionDigits: value >= 1_000_000 ? 2 : 1,
   }).format(Math.round(value));
@@ -302,7 +302,7 @@ export function tokenPanelState(
 }
 
 /** Exact integer with digit grouping, for counts too large for a compact label. */
-export function formatExactTokens(value: number): string {
+export function formatExactTokens(value: number, locale?: string): string {
   if (!Number.isSafeInteger(value) || value < 0) return "—";
-  return new Intl.NumberFormat(undefined, { maximumFractionDigits: 0 }).format(value);
+  return new Intl.NumberFormat(locale, { maximumFractionDigits: 0 }).format(value);
 }

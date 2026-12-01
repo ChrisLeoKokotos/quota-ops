@@ -129,7 +129,7 @@ a {
   flex-direction: column;
   overflow-y: auto;
   overscroll-behavior: contain;
-  border-right: 1px solid var(--border);
+  border-inline-end: 1px solid var(--border);
   background: var(--sidebar);
   padding: 14px 12px;
 }
@@ -160,7 +160,7 @@ a {
 .sidebar-toggle-floating {
   position: fixed;
   top: 14px;
-  left: 14px;
+  inset-inline-start: 14px;
   z-index: 30;
   border: 1px solid var(--border);
   background: var(--surface);
@@ -224,7 +224,7 @@ a {
   width: 100%;
   border: 0;
   background: transparent;
-  text-align: left;
+  text-align: start;
 }
 
 .sidebar-footer {
@@ -398,15 +398,15 @@ a {
 .metric {
   min-width: 0;
   padding: 18px 20px;
-  border-right: 1px solid var(--border);
+  border-inline-end: 1px solid var(--border);
 }
 
 .metric:first-child {
-  padding-left: 0;
+  padding-inline-start: 0;
 }
 
 .metric:last-child {
-  border-right: 0;
+  border-inline-end: 0;
 }
 
 .metric span {
@@ -542,7 +542,7 @@ a {
 .token-breakdown > div {
   min-width: 0;
   padding: 8px 16px;
-  border-left: 1px solid var(--border);
+  border-inline-start: 1px solid var(--border);
 }
 
 .token-breakdown strong {
@@ -782,8 +782,8 @@ a {
 }
 
 .token-panel > .token-breakdown > div:first-child {
-  padding-left: 0;
-  border-left: 0;
+  padding-inline-start: 0;
+  border-inline-start: 0;
 }
 
 .token-source-grid {
@@ -867,7 +867,7 @@ a {
 
 .token-accounts li strong {
   min-width: 64px;
-  text-align: right;
+  text-align: end;
   font-weight: 640;
 }
 
@@ -1389,7 +1389,7 @@ kbd {
 
 .toast-stack {
   position: fixed;
-  right: 20px;
+  inset-inline-end: 20px;
   bottom: 20px;
   z-index: 140;
   display: grid;
@@ -1407,7 +1407,7 @@ kbd {
   box-shadow: 0 12px 35px rgba(0, 0, 0, 0.16);
   font-size: 0.78rem;
   line-height: 1.45;
-  text-align: left;
+  text-align: start;
 }
 
 .toast:hover {
@@ -1576,13 +1576,13 @@ kbd {
     grid-template-columns: minmax(0, 2fr) minmax(0, 3fr);
     align-items: center;
     gap: 4px 8px;
-    border-right: 0;
+    border-inline-end: 0;
     border-bottom: 1px solid var(--border);
     padding: 6px 12px;
     overflow: visible;
   }
   .sidebar-top { grid-column: 1 / -1; flex-direction: row; justify-content: space-between; }
-  .sidebar-brand { text-align: left; min-height: 34px; }
+  .sidebar-brand { text-align: start; min-height: 34px; }
   .sidebar-brand strong { font-size: .92rem; }
   .sidebar-brand span { display: block; }
   .sidebar-nav, .sidebar-footer {
@@ -1598,7 +1598,7 @@ kbd {
   .sidebar-toggle { width: 40px; height: 40px; }
   .workspace { padding: 28px 16px 42px; }
   .app-shell[data-sidebar-open="false"] .workspace { padding: 68px 16px 42px; }
-  .sidebar-toggle-floating { top: 10px; left: 12px; }
+  .sidebar-toggle-floating { top: 10px; inset-inline-start: 12px; }
   #overview, #accounts { scroll-margin-top: 110px; }
   .header-actions button, .modal-actions button, .token-range-button,
   .advisor-controls select { min-height: 44px; }
@@ -1613,13 +1613,13 @@ kbd {
   .header-actions { flex: 0 1 auto; }
   .metrics { grid-template-columns: repeat(2, minmax(0, 1fr)); }
   .metric { border-bottom: 1px solid var(--border); }
-  .metric:nth-child(2) { border-right: 0; }
+  .metric:nth-child(2) { border-inline-end: 0; }
   .metric:nth-child(3), .metric:nth-child(4) { border-bottom: 0; }
-  .metric:nth-child(3) { padding-left: 0; }
+  .metric:nth-child(3) { padding-inline-start: 0; }
 }
 @container workspace (max-width: 380px) {
   .metric, .metric:nth-child(3) { padding: 12px 8px; }
-  .metric:nth-child(odd) { padding-left: 0; }
+  .metric:nth-child(odd) { padding-inline-start: 0; }
   .page-header h1 { font-size: 1.9rem; }
   .tips-panel, .token-panel { padding: 14px; }
   .section-heading { gap: 8px; flex-wrap: wrap; }
@@ -1635,7 +1635,7 @@ kbd {
 }
 @container tokens (max-width: 430px) {
   .token-breakdown { grid-template-columns: repeat(2, minmax(0, 1fr)); }
-  .token-breakdown > div { padding: 10px 6px; border-left: 0; border-bottom: 1px solid var(--border); }
+  .token-breakdown > div { padding: 10px 6px; border-inline-start: 0; border-bottom: 1px solid var(--border); }
   .token-breakdown > div:nth-last-child(-n + 2) { border-bottom: 0; }
   .token-source-grid { grid-template-columns: minmax(0, 1fr); }
   .token-range { display: grid; width: 100%; grid-template-columns: repeat(2, minmax(0, 1fr)); }
@@ -1667,7 +1667,7 @@ kbd {
   .form-grid { grid-template-columns: minmax(0, 1fr); }
   .modal-actions { flex-direction: column-reverse; }
   .modal-actions button { width: 100%; }
-  .toast-stack { right: 12px; bottom: 12px; width: min(360px, calc(100% - 24px)); }
+  .toast-stack { inset-inline-end: 12px; bottom: 12px; width: min(360px, calc(100% - 24px)); }
 }
 :focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
 @media (prefers-reduced-motion: reduce) {
@@ -1722,7 +1722,7 @@ kbd {
 .overview-attention { margin: -12px 0 20px; font-size: .82rem; line-height: 1.6; color: var(--muted); }
 .overview-token-values { display: grid; grid-template-columns: repeat(2,minmax(0,1fr)); width: 100%; gap: 16px; padding: 8px 0; }
 .overview-token-values > div { display: grid; min-width: 0; align-content: start; gap: 6px; }
-.overview-token-values > div + div { border-left: 1px solid var(--border); padding-left: 16px; }
+.overview-token-values > div + div { border-inline-start: 1px solid var(--border); padding-inline-start: 16px; }
 .overview-token-values span { font-size: .78rem; color: var(--muted); }
 .overview-token-values strong { font-size: clamp(1.35rem,3cqi,2.4rem); line-height: 1.15; font-weight: 650; font-variant-numeric: tabular-nums; overflow-wrap: anywhere; }
 .overview-empty { display: grid; gap: 8px; padding: 12px 0; }
@@ -1735,11 +1735,11 @@ kbd {
 .overview-meter span { display: block; height: 100%; border-radius: inherit; background: var(--accent); }
 .overview-capacity-row[data-status="low"] .overview-meter span { background: var(--warn); }
 .overview-capacity-row[data-status="limited"] .overview-meter span,.overview-capacity-row[data-status="exhausted"] .overview-meter span { background: var(--danger); }
-.overview-percentage,.overview-unknown { text-align: right; font-size: .83rem; font-variant-numeric: tabular-nums; }
+.overview-percentage,.overview-unknown { text-align: end; font-size: .83rem; font-variant-numeric: tabular-nums; }
 .overview-unknown { grid-column: 2 / -1; color: var(--muted); }
 .overview-reset-row { display: grid; grid-template-columns: 8px minmax(0,1fr) minmax(0,auto); gap: 12px; align-items: center; padding: 12px 0; border-top: 1px solid var(--border); }
 .overview-reset-dot { width: 7px; height: 7px; border: 1px solid var(--muted); border-radius: 50%; }
-.overview-reset-time { display: grid; gap: 4px; text-align: right; min-width: 0; }
+.overview-reset-time { display: grid; gap: 4px; text-align: end; min-width: 0; }
 @container workspace (max-width: 680px) {
   .overview-grid { grid-template-columns: minmax(0,1fr); }
 }
@@ -1749,7 +1749,13 @@ kbd {
   .overview-percentage { grid-column: 2; grid-row: 1; }
   .overview-unknown { grid-column: 2; }
   .overview-reset-row { grid-template-columns: 8px minmax(0,1fr); gap: 8px; }
-  .overview-reset-time { grid-column: 2; text-align: left; }
+  .overview-reset-time { grid-column: 2; text-align: start; }
   .overview-token-values { grid-template-columns: minmax(0,1fr); gap: 12px; }
-  .overview-token-values > div + div { border-left: 0; border-top: 1px solid var(--border); padding: 12px 0 0; }
+  .overview-token-values > div + div { border-inline-start: 0; border-top: 1px solid var(--border); padding: 12px 0 0; }
 }
+
+/* Locale preview: logical CSS, system fallback for missing glyphs. */
+.locale-select { width: 100%; min-width: 0; max-width: 100%; min-height: 44px; padding: 8px 10px; font: inherit; color: var(--text); background: var(--surface); border: 1px solid var(--border); border-radius: 8px; }
+:root:lang(he) body, :root:lang(el) body, :root:lang(bg) body { font-family: "Segoe UI", system-ui, sans-serif; }
+:root[dir="rtl"] input[type="email"], :root[dir="rtl"] input[type="datetime-local"], :root[dir="rtl"] input[type="number"] { direction: ltr; }
+:root[dir="rtl"] .sidebar-toggle svg { transform: scaleX(-1); }

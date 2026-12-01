@@ -215,6 +215,47 @@ try {
     console.log("PASS responsive "+width+"x"+height+" all workspaces, light/dark, open/closed, modal");
   }
   console.log("PASS: "+checks+" responsive layout combinations plus "+viewports.length+" modal checks.");
+  // Locale previews: each translated workspace, desktop and narrow mobile,
+  // both directions, no provider account or settings changes.
+  const languageHeadings={en:"Settings",el:"Ρυθμίσεις",de:"Einstellungen",fr:"Paramètres",es:"Configuración",bg:"Настройки",tr:"Ayarlar",he:"הגדרות"};
+  let localeChecks=0;
+  let localeModalChecks=0;
+  for(const [language,heading] of Object.entries(languageHeadings)){
+    await go("settings");
+    await page.getByTestId("display-language").selectOption(language);
+    await page.waitForFunction(({language,heading})=>document.documentElement.lang===language && document.querySelector("#workspace-heading")?.textContent===heading,{language,heading});
+    assert.equal(await page.locator("html").getAttribute("dir"),language==="he"?"rtl":"ltr");
+    const catalog=JSON.parse(await (await import("node:fs/promises")).readFile(new URL("../lib/i18n/"+language+".json",import.meta.url),"utf8"));
+    for(const [width,height] of [[1440,900],[390,844],[320,568]]){
+      await page.setViewportSize({width,height});
+      for(const theme of ["light","dark"]){
+        await go("settings");
+        if(await page.locator("html").getAttribute("data-theme")!==theme)
+          await page.getByRole("button",{name:catalog[theme==="dark"?"Dark mode":"Light mode"],exact:true}).click();
+        for(const [index,view] of views.entries()){
+          await go(view);
+          assert.equal(await page.locator("#workspace-heading").innerText(),catalog[names[index]]);
+          await verify(language+" "+theme+" "+width+"x"+height+" "+view);
+          localeChecks++;
+        }
+        await go("accounts");
+        await page.getByRole("button",{name:catalog["Add account"],exact:true}).first().click();
+        const localizedModal=page.getByRole("dialog",{name:catalog["Add account"]});
+        await localizedModal.getByLabel(catalog.Provider).selectOption("google");
+        await localizedModal.getByLabel(catalog["Antigravity model group"]).waitFor();
+        await verify(language+" "+theme+" "+width+" localized modal");
+        await localizedModal.getByRole("button",{name:catalog.Close,exact:true}).click();
+        localeModalChecks++;
+      }
+    }
+    await go("settings");
+    await page.reload({waitUntil:"domcontentloaded"});
+    await page.waitForFunction(language=>document.documentElement.lang===language,language);
+    assert.equal(await page.getByTestId("display-language").inputValue(),language);
+  }
+  await page.getByTestId("display-language").selectOption("en");
+  await page.waitForFunction(()=>document.documentElement.lang==="en"&&document.documentElement.dir==="ltr");
+  console.log("PASS: "+localeChecks+" locale layout checks, "+localeModalChecks+" localized modal checks and preference round trips.");
   await page.close();
 
   // Real React renderer with a deterministic synthetic desktop bridge.

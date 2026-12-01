@@ -33,7 +33,7 @@ test("unsigned test installer includes only app code and isolated collector asse
   assert.equal(Object.hasOwn(config.win, "signExecutable"), false);
   assert.match(config.nsis.artifactName, /^QuotaOps-Setup-/);
   assert.deepEqual(config.files.sort(), [
-    "icon.ico", "main.js", "package.json", "preload.js",
+    "icon.ico", "locale.js", "main.js", "package.json", "preload.js",
     "quotaops-icon.ico", "quotaops-tray.ico", "scheduler.js", "security.js",
     "update-manager.js", "update-policy.json",
   ].sort());

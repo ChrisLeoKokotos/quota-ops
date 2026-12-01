@@ -73,6 +73,6 @@ test("the dashboard shows a card for every configured account and never a percen
   assert.match(dashboard, /collectorStates\.filter\(\(state\) => !accounts\.some\(\(account\) => account\.id === state\.id\)\)/);
   const card = dashboard.slice(dashboard.indexOf("function CollectorStatusCard("), dashboard.indexOf("function AccountCard("));
   assert.doesNotMatch(card, /usedPercent|QuotaRow|%\{|\d+%/, "a status card has no usage figures");
-  assert.match(dashboard, /Latest check: \{COLLECTOR_ISSUE_LABELS\[collectorState\.status\]/, "stale cards say they are stale");
+  assert.match(dashboard, /t\("Latest check: \{status\} · showing last known values from \{time\}",\{status:t\(COLLECTOR_ISSUE_LABELS\[collectorState\.status\]/, "stale cards say they are stale");
   assert.match(dashboard, /configured: "Not checked yet"/);
 });

@@ -35,6 +35,7 @@ const {
 const { RefreshScheduler } = require("./scheduler.js");
 const { createUpdateManager, validateUpdateGate } = require("./update-manager.js");
 const UPDATE_POLICY = require("./update-policy.json");
+const { createLocaleController } = require("./locale.js");
 
 const STATIC_ROOT = app.isPackaged
   ? path.join(process.resourcesPath, "static-dist")
@@ -75,6 +76,8 @@ const MIN_SNAPSHOT_INTERVAL_MS = 1_000;
 const TOKEN_PATTERN = /^[A-Za-z0-9_-]{43}$/;
 const APP_ORIGIN = "app://quotaops";
 
+let nativeLocale = null;
+const n = (key, values) => nativeLocale ? nativeLocale.translate(key, values) : key;
 let mainWindow = null;
 let tray = null;
 let cachedToken = null;
@@ -563,8 +566,8 @@ async function runVisibleRefresh() {
     if (Notification.isSupported()) {
       try {
         new Notification({
-          title: "QuotaOps is refreshing",
-          body: "Browser windows will open and close for each account. Avoid typing until it finishes.",
+          title: n("QuotaOps is refreshing"),
+          body: n("Browser windows will open and close for each account. Avoid typing until it finishes."),
         }).show();
       } catch { /* optional */ }
     }
@@ -579,18 +582,18 @@ async function askVisibleRefreshConsent(count) {
   const minutes = Math.max(1, Math.round((count * 15) / 60));
   const result = await dialog.showMessageBox({
     type: "info",
-    buttons: ["Cancel", "Open browser windows"],
+    buttons: [n("Cancel"), n("Open browser windows")],
     defaultId: 1,
     cancelId: 0,
     noLink: true,
-    title: "QuotaOps visible refresh",
-    message: `Open a browser window for each of your ${count} account${count === 1 ? "" : "s"}?`,
-    detail:
+    title: n("QuotaOps visible refresh"),
+    message: nativeLocale?.locale === "en" ? `Open a browser window for each of your ${count} account${count === 1 ? "" : "s"}?` : n("Open a browser window for each account ({count})?",{count}),
+    detail: nativeLocale?.locale === "en" ?
       "QuotaOps will open one window at a time, read the usage page and close it " +
       `(about 15 seconds each, about ${minutes} minute${minutes === 1 ? "" : "s"} in total). ` +
       "Windows may switch to these windows; avoid typing until QuotaOps finishes. " +
       "QuotaOps does not complete verifications for you: if a provider asks you to " +
-      "verify, use Manual verification required in this menu.",
+      "verify, use Manual verification required in this menu." : n("QuotaOps will open one window at a time, read the usage page and close it (about 15 seconds each, about {minutes} min in total). Windows may switch to these windows; avoid typing until QuotaOps finishes. QuotaOps does not complete verifications for you: if a provider asks you to verify, use Manual verification required in this menu.",{minutes}),
   });
   return result.response;
 }
@@ -639,14 +642,14 @@ async function followVisibleRefresh(requestedAt) {
   try {
     new Notification(checked.length === 0
       ? {
-          title: "QuotaOps refresh did not run",
-          body: "Monitoring was paused or QuotaOps was busy. Nothing was updated.",
+          title: n("QuotaOps refresh did not run"),
+          body: n("Monitoring was paused or QuotaOps was busy. Nothing was updated."),
         }
       : {
-          title: "QuotaOps refresh finished",
-          body: `${updated} updated` +
+          title: n("QuotaOps refresh finished"),
+          body: nativeLocale?.locale === "en" ? `${updated} updated` +
             (attention ? `, ${attention} need${attention === 1 ? "s" : ""} your attention (see tray)` : "") +
-            (other ? `, ${other} could not be read` : "") + ".",
+            (other ? `, ${other} could not be read` : "") + "." : n("Updated: {updated}; need attention (see tray): {attention}; could not be read: {other}.",{updated,attention,other}),
         }).show();
   } catch { /* optional */ }
 }
@@ -683,20 +686,13 @@ async function setTokenAnalytics(turnOn, parentWindow) {
     try {
       const options = {
         type: "question",
-        buttons: ["Cancel", "Turn on"],
+        buttons: [n("Cancel"), n("Turn on")],
         defaultId: 0,
         cancelId: 0,
         noLink: true,
-        title: "QuotaOps token analytics",
-        message: "Count tokens from Claude Code and Codex session logs on this PC?",
-        detail:
-          "QuotaOps parses local session-history files to extract numeric token counts (input, output, cache), dates, " +
-          "and the Claude account each Claude Code session ran under, from the local " +
-          "session logs of Claude Code (%USERPROFILE%\\.claude) and Codex " +
-          "(%USERPROFILE%\\.codex). Account ids are kept only as a one-way hash. " +
-          "Those files may contain private prompts, responses and code. QuotaOps does not retain or export their content. " +
-          "Token analytics stays on this PC. Totals cover only sessions on this PC. You can turn this off " +
-          "at any time in the dashboard or the tray menu.",
+        title: n("QuotaOps token analytics"),
+        message: n("Count tokens from Claude Code and Codex session logs on this PC?"),
+        detail: n("QuotaOps parses local session-history files to extract numeric token counts (input, output, cache), dates, and the Claude account each Claude Code session ran under, from the local session logs of Claude Code (%USERPROFILE%\\.claude) and Codex (%USERPROFILE%\\.codex). Account ids are kept only as a one-way hash. Those files may contain private prompts, responses and code. QuotaOps does not retain or export their content. Token analytics stays on this PC. Totals cover only sessions on this PC. You can turn this off at any time in the dashboard or the tray menu."),
       };
       choice = parentWindow && !parentWindow.isDestroyed()
         ? await dialog.showMessageBox(parentWindow, options)
@@ -874,15 +870,15 @@ async function explainCollectorPortInUse() {
 }
 
 function formatLastUpdate(status) {
-  if (!status || status.lastSuccessAt === null) return "Last snapshot check: never";
+  if (!status || status.lastSuccessAt === null) return n("Last snapshot check: never");
   const minutes = Math.floor((status.ageMs ?? 0) / 60_000);
   const when =
-    minutes < 1 ? "just now" : minutes === 1 ? "1 minute ago" : `${minutes} minutes ago`;
+    minutes < 1 ? n("just now") : nativeLocale && nativeLocale.locale !== "en" ? new Intl.RelativeTimeFormat(nativeLocale.locale,{numeric:"always"}).format(-minutes,"minute") : minutes === 1 ? "1 minute ago" : `${minutes} minutes ago`;
   // Say "stale" rather than only showing a time: a reader given a timestamp
   // alone treats it as current, which is the thing to avoid.
   // Local scheduler only reads a cached snapshot; this is not the time
   // provider usage was collected. Avoid claiming provider freshness.
-  return status.stale ? `Last snapshot check: ${when} (stale)` : `Last snapshot check: ${when}`;
+  return n(status.stale ? "Last snapshot check: {when} (stale)" : "Last snapshot check: {when}",{when});
 }
 
 function trayMenuTemplate() {
@@ -891,24 +887,24 @@ function trayMenuTemplate() {
   const offeredVersion = updateStatus.version ? ` (v${updateStatus.version})` : "";
   const updateRows = [
     { label: updateStatus.state === "disabled"
-        ? "Updates unavailable (unsigned test build)" : "Check for updates",
+        ? n("Updates unavailable (unsigned test build)") : n("Check for updates"),
       enabled: updateStatus.state !== "disabled" &&
         !["checking", "downloading", "installing"].includes(updateStatus.state),
       click: () => { void updateManager?.check(); } },
     ...(updateStatus.state === "available" ? [
-      { label: `Download update${offeredVersion}`, click: () => {
+      { label: n("Download update{version}",{version:offeredVersion}), click: () => {
         void updateManager?.download();
       } },
     ] : []),
     ...(updateStatus.state === "ready" ? [
-      { label: `Install update${offeredVersion} and restart...`, click: () => {
+      { label: n("Install update{version} and restart...",{version:offeredVersion}), click: () => {
         void updateManager?.install();
       } },
     ] : []),
     ...(["checking", "downloading", "installing"].includes(updateStatus.state)
-      ? [{ label: `Update: ${updateStatus.state}`, enabled: false }] : []),
+      ? [{ label: n("Update: {status}",{status:n(updateStatus.state)}), enabled: false }] : []),
     ...(updateStatus.state === "error"
-      ? [{ label: "Update check failed (retry from menu)", enabled: false }] : []),
+      ? [{ label: n("Update check failed (retry from menu)"), enabled: false }] : []),
   ];
   const paused = status?.paused ?? false;
   // Accounts QuotaOps cannot read without a person: a provider verification
@@ -917,9 +913,9 @@ function trayMenuTemplate() {
   const attention = accountsNeedingPerson();
   const attentionRows = attention.length === 0 ? [] : [
     { type: "separator" },
-    { label: "Needs your attention", enabled: false },
+    { label: n("Needs your attention"), enabled: false },
     ...attention.map((entry) => ({
-      label: `${entry.status === "login_required" ? "Sign in" : "Manual verification required"}: ` +
+      label: `${entry.status === "login_required" ? n("Sign in") : n("Manual verification required")}: ` +
         `${String(entry.label).slice(0, 40)}...`,
       enabled: !trayCommandPending,
       // The id makes the menu key differ per account, not just per label.
@@ -929,10 +925,10 @@ function trayMenuTemplate() {
   ];
 
   return [
-    { label: "Open QuotaOps", click: () => showWindow() },
+    { label: n("Open QuotaOps"), click: () => showWindow() },
     { type: "separator" },
     {
-      label: trayCommandPending ? "Sending command..." : "Refresh now",
+      label: trayCommandPending ? n("Sending command...") : n("Refresh now"),
       enabled: !trayCommandPending && !paused,
       click: () => {
         void runTrayCommand("refresh");
@@ -940,7 +936,7 @@ function trayMenuTemplate() {
     },
     {
       // Visible browser windows only after the person agrees, every time.
-      label: "Refresh with visible browser...",
+      label: n("Refresh with visible browser..."),
       enabled: !trayCommandPending && !collectorBusy && !visibleConsentOpen && !paused &&
         collectorSettings.enabledAccounts > 0,
       click: () => {
@@ -948,40 +944,40 @@ function trayMenuTemplate() {
       },
     },
     {
-      label: paused ? "Resume monitoring" : "Pause monitoring",
+      label: paused ? n("Resume monitoring") : n("Pause monitoring"),
       enabled: !trayCommandPending,
       click: () => {
         void runTrayCommand(paused ? "resume" : "pause");
       },
     },
     { type: "separator" },
-    ...(collectorBusy ? [{ label: "Checking accounts now...", enabled: false }] : []),
+    ...(collectorBusy ? [{ label: n("Checking accounts now..."), enabled: false }] : []),
     { label: formatLastUpdate(status), enabled: false },
-    ...(trayCommandError ? [{ label: trayCommandError, enabled: false }] : []),
+    ...(trayCommandError ? [{ label: n(trayCommandError), enabled: false }] : []),
     {
-      label: paused ? "Monitoring paused" : "Monitoring active",
+      label: paused ? n("Monitoring paused") : n("Monitoring active"),
       enabled: false,
     },
     {
       label: collectorSettings.background === "off"
-        ? "Background checks: off (refresh manually)"
+        ? n("Background checks: off (refresh manually)")
         : collectorSettings.background === "hidden"
-          ? "Background checks: on, nothing shown on screen"
-          : "Background checks: headless (Claude may require verification)",
+          ? n("Background checks: on, nothing shown on screen")
+          : n("Background checks: headless (Claude may require verification)"),
       enabled: false,
     },
     ...attentionRows,
     { type: "separator" },
     {
-      label: collectorSettings.tokenAnalyticsOn ? "Token analytics: on (turn off)" : "Turn on token analytics...",
+      label: collectorSettings.tokenAnalyticsOn ? n("Token analytics: on (turn off)") : n("Turn on token analytics..."),
       enabled: !trayCommandPending,
       click: () => { void runTokenAnalyticsToggle(); },
     },
-    { label: "Settings", click: () => showWindow() },
+    { label: n("Settings"), click: () => showWindow() },
     { type: "separator" },
     ...updateRows,
     {
-      label: "Quit",
+      label: n("Quit"),
       click: () => {
         startupMark("tray_quit_requested");
         quitting = true;
@@ -1006,7 +1002,7 @@ function refreshTray() {
     lastTrayMenuKey = key;
   }
   const status = scheduler ? scheduler.status() : null;
-  tray.setToolTip(status?.paused ? "QuotaOps (paused)" : "QuotaOps");
+  tray.setToolTip(status?.paused ? n("QuotaOps (paused)") : "QuotaOps");
 }
 
 function showWindow() {
@@ -1046,8 +1042,8 @@ function configureSignedUpdates() {
         lastNotifiedUpdate = version;
         try {
           const notice = new Notification({
-            title: "QuotaOps update available",
-            body: `Version ${version} is ready to download from the QuotaOps tray menu.`,
+            title: n("QuotaOps update available"),
+            body: n("Version {version} is ready to download from the QuotaOps tray menu.",{version}),
           });
           notice.show();
         } catch {
@@ -1059,13 +1055,13 @@ function configureSignedUpdates() {
     askInstall: async (version) => {
       const result = await dialog.showMessageBox({
         type: "question",
-        buttons: ["Not now", "Install and restart"],
+        buttons: [n("Not now"), n("Install and restart")],
         defaultId: 0,
         cancelId: 0,
         noLink: true,
-        title: "QuotaOps update",
-        message: `Install QuotaOps ${version ?? "update"}?`,
-        detail: "Monitoring will pause while QuotaOps closes its active browser sessions. Your account configuration and saved sessions are not deleted.",
+        title: n("QuotaOps update"),
+        message: n("Install QuotaOps {version}?",{version:version ?? n("update")}),
+        detail: n("Monitoring will pause while QuotaOps closes its active browser sessions. Your account configuration and saved sessions are not deleted."),
       });
       return result.response === 1;
     },
@@ -1108,6 +1104,17 @@ if (!firstInstance) {
   app.on("second-instance", () => showWindow());
   app.whenReady().then(() => {
   startupMark("electron_ready");
+  nativeLocale = createLocaleController(path.join(STATIC_ROOT,"native-locales"), app.getPath("userData"));
+  ipcMain.handle("quotaops:locale-get", (event) => {
+    if (!isTrustedIpcSender(event, trustedSender)) return {error:"forbidden"};
+    return {locale:nativeLocale.locale};
+  });
+  ipcMain.handle("quotaops:locale-set", (event, locale) => {
+    if (!isTrustedIpcSender(event, trustedSender)) return {error:"forbidden"};
+    if (!nativeLocale.setLocale(locale)) return {error:"invalid_or_unavailable"};
+    refreshTray();
+    return {locale:nativeLocale.locale};
+  });
   registerStaticProtocol();
   hardenSession();
   // The dashboard's "Turn on token analytics" / "Turn off" button. Same

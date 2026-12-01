@@ -10,7 +10,7 @@
 import { spawnSync } from "node:child_process";
 import { createHash } from "node:crypto";
 import { existsSync, renameSync } from "node:fs";
-import { readdir, readFile, rename, rm, writeFile } from "node:fs/promises";
+import { readdir, readFile, rename, rm, writeFile, mkdir } from "node:fs/promises";
 import { publishStaticBundle } from "./static-publication.mjs";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -142,6 +142,19 @@ await publishStaticBundle({
   target,
   prepare: async (staging) => {
     scriptHashes = await collectInlineScriptHashes(staging);
+    // Native menus use the same source catalogs as the renderer.
+    const catalogRoot=join(repo,"lib","i18n");
+    const keys=JSON.parse(await readFile(join(catalogRoot,"native-keys.json"),"utf8"));
+    const output=join(staging,"native-locales");
+    await mkdir(output,{recursive:true});
+    for(const locale of ["en","el","de","fr","es","bg","tr","he"]){
+      const catalog=JSON.parse(await readFile(join(catalogRoot,locale+".json"),"utf8"));
+      const entries=keys.map(key=>{
+        if(!Object.hasOwn(catalog,key)||typeof catalog[key]!=="string"||!catalog[key])throw Error("Missing native localization key: "+locale);
+        return [key,catalog[key]];
+      });
+      await writeFile(join(output,locale+".json"),JSON.stringify(Object.fromEntries(entries))+"\n","utf8");
+    }
     // Generate CSP in the staged bundle so a failed build never publishes
     // HTML with a stale or missing hash manifest.
     await writeFile(

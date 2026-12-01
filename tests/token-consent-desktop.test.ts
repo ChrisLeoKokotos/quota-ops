@@ -39,10 +39,10 @@ test("the dashboard distinguishes analytics off from collector offline and shows
   // Headlines (issue #57): generated (output) tokens and total processed are
   // separate numbers, never one figure silently combining input, cache and
   // output; both say whether they are retained history or observed lifetime.
-  assert.match(dashboard, /Generated tokens · \{scope\}/);
-  assert.match(dashboard, /formatTokenCount\(analytics\.totals\.outputTokens\)/);
-  assert.match(dashboard, /Total processed · \{scope\}/);
-  assert.match(dashboard, /formatTokenCount\(analytics\.totals\.totalTokens\)/);
+  assert.match(dashboard, /\{t\("Generated tokens"\)\} · \{scope\}/);
+  assert.match(dashboard, /formatTokenCount\(analytics\.totals\.outputTokens,locale/);
+  assert.match(dashboard, /\{t\("Total processed"\)\} · \{scope\}/);
+  assert.match(dashboard, /formatTokenCount\(analytics\.totals\.totalTokens,locale/);
   assert.match(dashboard, /All time · retained history/);
   assert.match(dashboard, /Observed lifetime/);
 });
