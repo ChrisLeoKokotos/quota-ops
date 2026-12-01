@@ -4,6 +4,7 @@ import { FormEvent, useEffect, useMemo, useRef, useState } from "react";
 import { WorkspaceNavigation } from "./workspace-navigation";
 import { LocaleProvider, useLocale, LanguageSettings } from "./locale-provider";
 import { localizedCountdown } from "@/lib/i18n/format";
+import type { Translation, Locale } from "@/lib/i18n/catalog";
 import { OverviewCapacity, OverviewTokens } from "./workspace-overview";
 import { buildOverviewCapacity, buildOverviewTokens } from "@/lib/workspace-overview";
 import { workspaceViewFromHash, workspaceViewInfo, type WorkspaceView } from "@/lib/workspace-navigation";
@@ -390,11 +391,11 @@ function localInputToIso(value: string): string | null {
   return Number.isNaN(date.getTime()) ? null : date.toISOString();
 }
 
-function formatResetTimestamp(iso: string | null): string {
+function formatResetTimestamp(iso: string | null, locale?: string): string {
   if (!iso) return "Set reset time";
   const date = new Date(iso);
   if (Number.isNaN(date.getTime())) return "Set reset time";
-  return new Intl.DateTimeFormat(undefined, {
+  return new Intl.DateTimeFormat(locale, {
     weekday: "short",
     month: "short",
     day: "numeric",
@@ -427,6 +428,7 @@ function UsageBar({
   value: number;
   state: ReturnType<typeof getWindowState>;
 }) {
+  const { t } = useLocale();
   const normalized = clampPercent(value);
   return (
     <div
@@ -435,7 +437,7 @@ function UsageBar({
       aria-valuemin={0}
       aria-valuemax={100}
       aria-valuenow={normalized}
-      aria-label={`${normalized}% used`}
+      aria-label={t("{percent}% used",{percent:normalized})}
       data-state={state}
     >
       <span className="usage-fill" style={{ width: `${normalized}%` }} />
@@ -466,7 +468,7 @@ function QuotaRow({
     <section className="quota-row">
       <div className="quota-row-main">
         <div className="quota-copy">
-          <span className="quota-title">{title}</span>
+          <span className="quota-title">{t(title)}</span>
           <strong>{value}%</strong>
         </div>
         <UsageBar value={value} state={state} />
@@ -476,8 +478,8 @@ function QuotaRow({
         <strong>{localizedCountdown(quotaWindow.resetAt, nowMs, locale)}</strong>
         <span>
           {hasResetReached(quotaWindow.resetAt, nowMs)
-            ? "Update current usage"
-            : formatResetTimestamp(quotaWindow.resetAt)}
+            ? t("Update current usage")
+            : t(formatResetTimestamp(quotaWindow.resetAt,locale==="en"?undefined:locale))}
         </span>
       </div>
 
@@ -517,30 +519,30 @@ function QuotaRow({
         </div>
       </details>
       ) : (
-        <span className="auto-sync-label">{readOnlyLabel}</span>
+        <span className="auto-sync-label">{t(readOnlyLabel)}</span>
       )}
     </section>
   );
 }
 
 /** What the person can do about a collector state, in this app or the dev dashboard. */
-function collectorStateAction(state: CollectorAccountResult): string | null {
+function collectorStateAction(state: CollectorAccountResult, t: Translation): string | null {
   const inDesktopApp = getDesktopBridge() !== null;
   if (state.status === "verification_required" || state.status === "login_required") {
     const item = state.status === "login_required" ? "Sign in" : "Manual verification required";
     return inDesktopApp
-      ? `Open the QuotaOps tray menu and choose "${item}: ${state.label.slice(0, 40)}...". Complete the check in the window that opens, then close it.`
-      : `Run: npm run collector:setup -- login ${state.id} and complete the check in the window that opens.`;
+      ? t('Open the QuotaOps tray menu and choose "{item}: {account}...". Complete the check in the window that opens, then close it.',{item:t(item),account:state.label.slice(0,40)})
+      : t("Run: npm run collector:setup -- login {id} and complete the check in the window that opens.",{id:state.id});
   }
-  if (state.status === "configured") return "QuotaOps checks it automatically shortly after start.";
-  if (state.status === "unavailable") return "Make sure Google Chrome or Microsoft Edge is installed; QuotaOps retries on its next check.";
+  if (state.status === "configured") return t("QuotaOps checks it automatically shortly after start.");
+  if (state.status === "unavailable") return t("Make sure Google Chrome or Microsoft Edge is installed; QuotaOps retries on its next check.");
   return null;
 }
 
-function lastSuccessCopy(state: CollectorAccountResult): string {
+function lastSuccessCopy(state: CollectorAccountResult, t: Translation, locale: Locale): string {
   return state.lastSuccessAt
-    ? `Last successful sync ${formatUpdatedAt(state.lastSuccessAt)}`
-    : "Never successfully synced";
+    ? t("Last successful sync {time}",{time:formatUpdatedAt(state.lastSuccessAt,locale==="en"?undefined:locale)})
+    : t("Never successfully synced");
 }
 
 /**
@@ -548,8 +550,8 @@ function lastSuccessCopy(state: CollectorAccountResult): string {
  * and what to do; never a percentage, because there is no reading to show.
  */
 function CollectorStatusCard({ state }: { state: CollectorAccountResult }) {
-  const { t } = useLocale();
-  const action = collectorStateAction(state);
+  const { t, locale } = useLocale();
+  const action = collectorStateAction(state,t);
   return (
     <article className="account-card" data-status="needs_setup" data-collector-state={state.status}>
       <header className="account-header">
@@ -557,15 +559,15 @@ function CollectorStatusCard({ state }: { state: CollectorAccountResult }) {
           <div className="account-name-row">
             <h2>{state.label}</h2>
           </div>
-          <p>Auto-sync · {lastSuccessCopy(state)}</p>
+          <p>{t("Auto-sync")} · {lastSuccessCopy(state,t,locale)}</p>
         </div>
         <span className="status-badge" data-status="needs_setup">
           <span className="status-dot" aria-hidden="true" />
-          {COLLECTOR_ISSUE_LABELS[state.status] ?? state.status}
+          {t(COLLECTOR_ISSUE_LABELS[state.status] ?? state.status)}
         </span>
       </header>
       <div className="quota-list">
-        <p>No usage to show: QuotaOps has no reading for this account{state.lastSuccessAt ? " in this session" : " yet"}.</p>
+        <p>{t(state.lastSuccessAt ? "No usage to show: QuotaOps has no reading for this account in this session." : "No usage to show: QuotaOps has no reading for this account yet.")}</p>
         {action ? <p>{action}</p> : null}
       </div>
     </article>
@@ -590,7 +592,7 @@ function AccountCard({
   collectorState?: CollectorAccountResult | undefined;
   readOnly?: boolean;
 }) {
-  const { t } = useLocale();
+  const { t, locale } = useLocale();
   const status = getAccountStatus(account, nowMs);
   const [newGoogleGroup, setNewGoogleGroup] = useState("");
   const [googleGroupError, setGoogleGroupError] = useState("");
@@ -614,19 +616,19 @@ function AccountCard({
             {recommended ? <span className="recommended">{t("Recommended")}</span> : null}
           </div>
           <p>
-            {providerLabel(account.provider)} {account.plan} · {account.source === "collector" ? "auto-synced" : "manual"} · updated {formatUpdatedAt(account.updatedAt)}
+            {providerLabel(account.provider)} {account.plan} · {t(account.source === "collector" ? "auto-synced" : "manual")} · {t("updated {time}",{time:formatUpdatedAt(account.updatedAt,locale==="en"?undefined:locale)})}
           </p>
           {!readOnly && account.email ? <p>{account.email}</p> : null}
           {collectorState ? (
             <p data-collector-state={collectorState.status}>
-              Latest check: {COLLECTOR_ISSUE_LABELS[collectorState.status] ?? collectorState.status} · showing last known values from {formatUpdatedAt(account.updatedAt)}
+              {t("Latest check: {status} · showing last known values from {time}",{status:t(COLLECTOR_ISSUE_LABELS[collectorState.status] ?? collectorState.status),time:formatUpdatedAt(account.updatedAt,locale==="en"?undefined:locale)})}
             </p>
           ) : null}
         </div>
 
         <span className="status-badge" data-status={status}>
           <span className="status-dot" aria-hidden="true" />
-          {STATUS_COPY[status]}
+          {t(STATUS_COPY[status])}
         </span>
       </header>
 
@@ -665,9 +667,9 @@ function AccountCard({
           setGoogleGroupError("");
         }}>
           <label>
-            Track another Antigravity model group (manual)
+            {t("Track another Antigravity model group (manual)")}
             <input
-              aria-label="New Antigravity model group"
+              aria-label={t("New Antigravity model group")}
               maxLength={60}
               placeholder="Gemini Flash"
               required
@@ -678,8 +680,8 @@ function AccountCard({
               }}
             />
           </label>
-          {googleGroupError ? <span role="alert">{googleGroupError}</span> : null}
-          <button className="secondary-button" type="submit">Add model group</button>
+          {googleGroupError ? <span role="alert">{t(googleGroupError)}</span> : null}
+          <button className="secondary-button" type="submit">{t("Add model group")}</button>
         </form>
       ) : null}
 
@@ -839,7 +841,7 @@ function AddAccountDialog({
             >
               <option value="claude">Claude</option>
               <option value="openai">OpenAI / Codex</option>
-              <option value="google">Google / Antigravity (manual)</option>
+              <option value="google">{t("Google / Antigravity (manual)")}</option>
             </select>
           </label>
 
@@ -858,7 +860,7 @@ function AddAccountDialog({
           {provider === "google" ? (
             <>
               <label>
-                Antigravity model group
+                {t("Antigravity model group")}
                 <input
                   required
                   maxLength={60}
@@ -868,15 +870,13 @@ function AddAccountDialog({
                 />
               </label>
               <p>
-                Manual values only. Open Antigravity CLI /usage and enter the used
-                percentage (100 minus the remaining percentage) and reset time
-                for this model group. QuotaOps does not access Google sessions.
+                {t("Manual values only. Open Antigravity CLI /usage and enter the used percentage (100 minus the remaining percentage) and reset time for this model group. QuotaOps does not access Google sessions.")}
               </p>
             </>
           ) : null}
 
           <div className="form-section">
-            <span>{provider === "google" ? "Model-group 5-hour window" : "5-hour window"}</span>
+            <span>{t(provider === "google" ? "Model-group 5-hour window" : "5-hour window")}</span>
             <div className="form-grid">
               <label>
                 {t("Usage %")}
@@ -901,7 +901,7 @@ function AddAccountDialog({
           </div>
 
           <div className="form-section">
-            <span>{provider === "google" ? "Model-group weekly window" : "Weekly window"}</span>
+            <span>{t(provider === "google" ? "Model-group weekly window" : "Weekly window")}</span>
             <div className="form-grid">
               <label>
                 {t("Usage %")}
@@ -956,59 +956,59 @@ const TOKEN_SOURCES: Array<{ source: TokenSourceStatus["source"]; provider: Prov
   { source: "google-antigravity", provider: "google", label: "Antigravity" },
 ];
 
-function sourceStateLabel(source: TokenSourceStatus | undefined): string {
-  if (!source) return "Not reported";
+function sourceStateLabel(source: TokenSourceStatus | undefined, t: Translation, locale: Locale): string {
+  if (!source) return t("Not reported");
   switch (source.state) {
     case "ok":
-      return `Complete · ${source.files} file${source.files === 1 ? "" : "s"}`;
+      return locale==="en" ? `Complete · ${source.files} file${source.files === 1 ? "" : "s"}` : t("Complete · files: {count}",{count:source.files});
     case "partial":
-      return "Partial";
+      return t("Partial");
     case "disabled":
-      return "Off";
+      return t("Off");
     default:
-      return "No history found";
+      return t("No history found");
   }
 }
 
 function TokenBreakdown({ totals }: { totals: TokenTotals }) {
-  const { t } = useLocale();
+  const { t, locale } = useLocale();
   return (
     <div className="token-breakdown">
       <div>
         <span>{t("Generated (output)")}</span>
-        <strong>{formatTokenCount(totals.outputTokens)}</strong>
+        <strong>{formatTokenCount(totals.outputTokens,locale==="en"?undefined:locale)}</strong>
         {totals.reasoningTokens !== undefined ? (
-          <small>incl. {formatTokenCount(totals.reasoningTokens)} reasoning</small>
+          <small>{t("incl. {count} reasoning",{count:formatTokenCount(totals.reasoningTokens,locale==="en"?undefined:locale)})}</small>
         ) : null}
       </div>
       <div>
         <span>{t("Input")}</span>
-        <strong>{formatTokenCount(totals.inputTokens)}</strong>
+        <strong>{formatTokenCount(totals.inputTokens,locale==="en"?undefined:locale)}</strong>
       </div>
       <div>
         <span>{t("Cache read")}</span>
-        <strong>{formatTokenCount(totals.cacheReadTokens)}</strong>
+        <strong>{formatTokenCount(totals.cacheReadTokens,locale==="en"?undefined:locale)}</strong>
       </div>
       <div>
         <span>{t("Cache write")}</span>
-        <strong>{formatTokenCount(totals.cacheWriteTokens)}</strong>
+        <strong>{formatTokenCount(totals.cacheWriteTokens,locale==="en"?undefined:locale)}</strong>
       </div>
     </div>
   );
 }
 
 /** One line per consented source: what the totals are based on. */
-function coverageLine(source: TokenSourceStatus): string | null {
+function coverageLine(source: TokenSourceStatus, t: Translation, locale: Locale): string | null {
   const c = source.coverage;
   // Nothing found or not consented: the source card already says so.
   if (!c || source.state === "disabled" || c.filesDiscovered === 0) return null;
   const label = source.source === "claude-code" ? "Claude Code" : source.source === "codex" ? "Codex" : "Antigravity";
-  const parts = [`${label}: ${c.filesRead} of ${c.filesDiscovered} session file${c.filesDiscovered === 1 ? "" : "s"} read`];
-  if (c.oldestDate) parts.push(`activity from ${c.oldestDate}`);
-  if (c.filesRemoved > 0) parts.push(`${c.filesRemoved} file${c.filesRemoved === 1 ? "" : "s"} removed from disk since QuotaOps started`);
-  if (c.malformed > 0) parts.push(`${c.malformed} unreadable line${c.malformed === 1 ? "" : "s"} skipped`);
-  if (c.oversized > 0) parts.push(`${c.oversized} oversized usage record${c.oversized === 1 ? "" : "s"} skipped`);
-  if (c.duplicates > 0) parts.push(`${formatExactTokens(c.duplicates)} repeated reports merged`);
+  const parts = [locale==="en" ? `${label}: ${c.filesRead} of ${c.filesDiscovered} session file${c.filesDiscovered === 1 ? "" : "s"} read` : t("{source}: session files read: {read} of {total}",{source:label,read:c.filesRead,total:c.filesDiscovered})];
+  if (c.oldestDate) parts.push(t("activity from {date}",{date:c.oldestDate}));
+  if (c.filesRemoved > 0) parts.push(locale==="en" ? `${c.filesRemoved} file${c.filesRemoved === 1 ? "" : "s"} removed from disk since QuotaOps started` : t("Files removed since QuotaOps started: {count}",{count:c.filesRemoved}));
+  if (c.malformed > 0) parts.push(locale==="en" ? `${c.malformed} unreadable line${c.malformed === 1 ? "" : "s"} skipped` : t("Unreadable lines skipped: {count}",{count:c.malformed}));
+  if (c.oversized > 0) parts.push(locale==="en" ? `${c.oversized} oversized usage record${c.oversized === 1 ? "" : "s"} skipped` : t("Oversized usage records skipped: {count}",{count:c.oversized}));
+  if (c.duplicates > 0) parts.push(t("{count} repeated reports merged",{count:formatExactTokens(c.duplicates,locale==="en"?undefined:locale)}));
   return parts.join(" · ");
 }
 
@@ -1034,7 +1034,7 @@ function TokenAnalyticsPanel({
   switching: boolean;
   onSwitch: (enabled: boolean) => void;
 }) {
-  const { t } = useLocale();
+  const { t, locale } = useLocale();
   const state = tokenPanelState(analytics, status, collectorState);
   const summary = analytics ? summarizeTokenRange(analytics, range, nowMs) : null;
   const ranges: Array<{ id: TokenRange; label: string }> = [
@@ -1050,33 +1050,29 @@ function TokenAnalyticsPanel({
     <section className="token-panel" aria-labelledby="token-analytics-title">
       <div className="token-panel-heading">
         <div>
-          <span className="page-kicker">Token analytics</span>
+          <span className="page-kicker">{t("Token Analytics")}</span>
           <h2 id="token-analytics-title">{t("Locally observed work")}</h2>
           <p>
-            Numeric usage only, from Claude Code and Codex session logs and opted-in
-            Antigravity CLI events on this PC. Session files may contain private prompts and responses; they are parsed locally, not included in the aggregates.
+            {t("Numeric usage only, from Claude Code and Codex session logs and opted-in Antigravity CLI events on this PC. Session files may contain private prompts and responses; they are parsed locally, not included in the aggregates.")}
           </p>
         </div>
         <span className="token-state" data-state={state}>
-          {TOKEN_STATE_LABELS[state]}
+          {t(TOKEN_STATE_LABELS[state])}
         </span>
       </div>
 
       {state === "checking" ? (
-        <div className="token-empty-state">Connecting to the local collector...</div>
+        <div className="token-empty-state">{t("Connecting to the local collector...")}</div>
       ) : state === "offline" ? (
         <div className="token-empty-state">
-          Start the local collector to read numeric token usage from Claude Code and
-          Codex session logs on this PC.
+          {t("Start the local collector to read numeric token usage from Claude Code and Codex session logs on this PC.")}
         </div>
       ) : state === "disabled" ? (
         <div className="token-cta">
           <div>
             <strong>{t("Token analytics is off.")}</strong>
             <p>
-              Turn it on to see the total tokens processed by Claude Code and Codex on
-              this PC. QuotaOps asks for consent before parsing local history files.
-              Only usage aggregates and limited operational metadata are retained.
+              {t("Turn it on to see the total tokens processed by Claude Code and Codex on this PC. QuotaOps asks for consent before parsing local history files. Only usage aggregates and limited operational metadata are retained.")}
             </p>
           </div>
           {canSwitch ? (
@@ -1086,7 +1082,7 @@ function TokenAnalyticsPanel({
               disabled={switching}
               onClick={() => onSwitch(true)}
             >
-              {switching ? "Waiting for your choice..." : "Turn on token analytics"}
+              {t(switching ? "Waiting for your choice..." : "Turn on token analytics")}
             </button>
           ) : (
             <code className="token-cta-command">
@@ -1097,16 +1093,16 @@ function TokenAnalyticsPanel({
       ) : !analytics ? (
         <div className="token-empty-state">
           {state === "unavailable"
-            ? "The local session history could not be read. QuotaOps tries again in a few minutes."
-            : "Reading the local session history. The first totals appear in a few seconds; large histories finish over several passes."}
+            ? t("The local session history could not be read. QuotaOps tries again in a few minutes.")
+            : t("Reading the local session history. The first totals appear in a few seconds; large histories finish over several passes.")}
         </div>
       ) : (
         <>
           {(() => {
             const lifetime = analytics.basis === "observed_lifetime";
             const scope = lifetime
-              ? `Observed lifetime${analytics.ledger?.since ? ` since ${analytics.ledger.since.slice(0, 10)}` : ""}`
-              : "All time · retained history";
+              ? analytics.ledger?.since ? t("Observed lifetime since {date}",{date:analytics.ledger.since.slice(0,10)}) : t("Observed lifetime")
+              : t("All time · retained history");
             const progress = analytics.sources
               .map((source) => source.coverage)
               .filter((coverage): coverage is NonNullable<typeof coverage> => Boolean(coverage));
@@ -1116,35 +1112,33 @@ function TokenAnalyticsPanel({
               <>
                 <div className="token-hero token-hero-pair">
                   <div>
-                    <span>Generated tokens · {scope}</span>
-                    <strong>{formatTokenCount(analytics.totals.outputTokens)}</strong>
+                    <span>{t("Generated tokens")} · {scope}</span>
+                    <strong>{formatTokenCount(analytics.totals.outputTokens,locale==="en"?undefined:locale)}</strong>
                     <small>
-                      {formatExactTokens(analytics.totals.outputTokens)} output tokens
-                      {state === "partial" ? " so far" : ""}
+                      {t("{count} output tokens",{count:formatExactTokens(analytics.totals.outputTokens,locale==="en"?undefined:locale)})}{state === "partial" ? " "+t("so far") : ""}
                     </small>
                   </div>
                   <div>
-                    <span>Total processed · {scope}</span>
-                    <strong>{formatTokenCount(analytics.totals.totalTokens)}</strong>
+                    <span>{t("Total processed")} · {scope}</span>
+                    <strong>{formatTokenCount(analytics.totals.totalTokens,locale==="en"?undefined:locale)}</strong>
                     <small>
-                      {formatExactTokens(analytics.totals.totalTokens)} tokens: input + output + cache
-                      {state === "partial" ? " so far" : ""}
+                      {t("{count} tokens: input + output + cache",{count:formatExactTokens(analytics.totals.totalTokens,locale==="en"?undefined:locale)})}{state === "partial" ? " "+t("so far") : ""}
                     </small>
                   </div>
                 </div>
                 {state === "partial" && found > 0 ? (
                   <div className="token-progress" role="progressbar" aria-valuemin={0} aria-valuemax={found} aria-valuenow={read}>
                     <span style={{ width: `${Math.min(100, Math.round((100 * read) / found))}%` }} />
-                    <small>Reading local history: {read} of {found} files. Totals grow until every file is read.</small>
+                    <small>{t("Reading local history: {read} of {total} files. Totals grow until every file is read.",{read,total:found})}</small>
                   </div>
                 ) : null}
                 <TokenBreakdown totals={analytics.totals} />
                 <p className="token-basis-note">
                   {lifetime
-                    ? `Kept by the local usage ledger (${formatExactTokens(analytics.ledger?.records ?? 0)} records), including sessions whose files were later deleted.` +
-                      (analytics.retainedTotals ? ` Files on disk now: ${formatTokenCount(analytics.retainedTotals.totalTokens)} processed, ${formatTokenCount(analytics.retainedTotals.outputTokens)} generated.` : "") +
-                      (analytics.ledger && analytics.ledger.corrupt > 0 ? ` ${analytics.ledger.corrupt} damaged ledger line(s) ignored.` : "")
-                    : "Counted from the session files currently on this PC. Claude Code deletes old session files, so this total can go down when it does; QuotaOps does not keep copies unless the usage ledger is turned on."}
+                    ? t("Kept by the local usage ledger ({count} records), including sessions whose files were later deleted.",{count:formatExactTokens(analytics.ledger?.records ?? 0,locale==="en"?undefined:locale)}) +
+                      (analytics.retainedTotals ? " "+t("Files on disk now: {processed} processed, {generated} generated.",{processed:formatTokenCount(analytics.retainedTotals.totalTokens,locale==="en"?undefined:locale),generated:formatTokenCount(analytics.retainedTotals.outputTokens,locale==="en"?undefined:locale)}) : "") +
+                      (analytics.ledger && analytics.ledger.corrupt > 0 ? " "+t("Damaged ledger lines ignored: {count}.",{count:analytics.ledger.corrupt}) : "")
+                    : t("Counted from the session files currently on this PC. Claude Code deletes old session files, so this total can go down when it does; QuotaOps does not keep copies unless the usage ledger is turned on.")}
                 </p>
               </>
             );
@@ -1161,9 +1155,9 @@ function TokenAnalyticsPanel({
                     {/* Off or no history: a dash, never a 0 that looks like measured zero work. */}
                     {source?.state === "disabled" || source?.state === "not_found" || !source
                       ? "—"
-                      : formatTokenCount(totals?.totalTokens ?? 0)}
+                      : formatTokenCount(totals?.totalTokens ?? 0,locale==="en"?undefined:locale)}
                   </strong>
-                  <small title={source?.message ?? undefined}>{sourceStateLabel(source)}</small>
+                  <small title={source?.message ?? undefined}>{sourceStateLabel(source,t,locale)}</small>
                 </div>
               );
             })}
@@ -1171,42 +1165,42 @@ function TokenAnalyticsPanel({
 
           {accounts.length > 0 ? (
             <div className="token-accounts">
-              <h3>Claude Code by Claude account · All time</h3>
+              <h3>{t("Claude Code by Claude account · All time")}</h3>
               <ul>
                 {accounts.map((item) => (
                   <li key={item.account ?? item.attribution}>
                     <span>
                       {item.account
-                        ? `Claude account ·${item.account.slice(0, 6)}`
+                        ? t("Claude account ·{id}",{id:item.account.slice(0,6)})
                         : item.attribution === "several_accounts"
-                          ? "Not attributed: sessions that name several accounts"
-                          : "Not attributed: sessions without an account record"}
-                      {item.current ? <em> · signed in to Claude Code now</em> : null}
+                          ? t("Not attributed: sessions that name several accounts")
+                          : t("Not attributed: sessions without an account record")}
+                      {item.current ? <em> · {t("signed in to Claude Code now")}</em> : null}
                     </span>
                     <span className="token-account-sessions">
-                      {item.sessions} session{item.sessions === 1 ? "" : "s"}
+                      {locale==="en"?`${item.sessions} session${item.sessions===1?"":"s"}`:t("Sessions: {count}",{count:item.sessions})}
                     </span>
-                    <strong>{formatTokenCount(item.totals.totalTokens)}</strong>
+                    <strong>{formatTokenCount(item.totals.totalTokens,locale==="en"?undefined:locale)}</strong>
                   </li>
                 ))}
               </ul>
               <p className="token-source-note">
                 {attributed.length > 0
-                  ? "A session counts for an account only when Claude Code recorded exactly one account id in it. Usage is never guessed or split. These accounts are not linked to your QuotaOps accounts yet."
-                  : "No session in this history records an account id, so no usage is attributed to an account."}
+                  ? t("A session counts for an account only when Claude Code recorded exactly one account id in it. Usage is never guessed or split. These accounts are not linked to your QuotaOps accounts yet.")
+                  : t("No session in this history records an account id, so no usage is attributed to an account.")}
               </p>
             </div>
           ) : null}
 
           {(analytics.models ?? []).length > 0 ? (
             <div className="token-accounts token-models">
-              <h3>By model · {analytics.basis === "observed_lifetime" ? "observed lifetime" : "all time"}</h3>
+              <h3>{t("By model")} · {locale==="en"?(analytics.basis==="observed_lifetime"?"observed lifetime":"all time"):t(analytics.basis==="observed_lifetime"?"Observed lifetime":"All time")}</h3>
               <ul>
                 {(analytics.models ?? []).map((item) => (
                   <li key={`${item.provider}:${item.model}`}>
                     <span>{item.model}</span>
-                    <span className="token-account-sessions">{formatTokenCount(item.totals.outputTokens)} generated</span>
-                    <strong>{formatTokenCount(item.totals.totalTokens)}</strong>
+                    <span className="token-account-sessions">{t("{count} generated",{count:formatTokenCount(item.totals.outputTokens,locale==="en"?undefined:locale)})}</span>
+                    <strong>{formatTokenCount(item.totals.totalTokens,locale==="en"?undefined:locale)}</strong>
                   </li>
                 ))}
               </ul>
@@ -1225,7 +1219,7 @@ function TokenAnalyticsPanel({
                     type="button"
                     onClick={() => onRangeChange(option.id)}
                   >
-                    {option.label}
+                    {t(option.label)}
                   </button>
                 ))}
               </div>
@@ -1233,9 +1227,9 @@ function TokenAnalyticsPanel({
             {summary ? (
               <div className="token-total-row">
                 <div className="token-total">
-                  <span>Generated · {ranges.find((option) => option.id === range)?.label}</span>
-                  <strong>{formatTokenCount(summary.totals.outputTokens)}</strong>
-                  <small>{formatTokenCount(summary.totals.totalTokens)} total processed</small>
+                  <span>{t("Generated")} · {t(ranges.find((option) => option.id === range)?.label ?? "Today")}</span>
+                  <strong>{formatTokenCount(summary.totals.outputTokens,locale==="en"?undefined:locale)}</strong>
+                  <small>{t("{count} total processed",{count:formatTokenCount(summary.totals.totalTokens,locale==="en"?undefined:locale)})}</small>
                 </div>
                 <TokenBreakdown totals={summary.totals} />
               </div>
@@ -1244,11 +1238,10 @@ function TokenAnalyticsPanel({
 
           <p className="token-source-note">
             {state === "unavailable"
-              ? "The last pass failed; these are the last totals read. "
+              ? t("The last pass failed; these are the last totals read.")+" "
               : null}
-            Scanned {formatUpdatedAt(status?.scannedAt ?? analytics.generatedAt)}. Counts cover only
-            sessions on this PC, not provider-wide usage.
-            {analytics.sources.map(coverageLine).filter(Boolean).map((line) => ` ${line}.`).join("")}
+            {t("Scanned {time}. Counts cover only sessions on this PC, not provider-wide usage.",{time:formatUpdatedAt(status?.scannedAt ?? analytics.generatedAt,locale==="en"?undefined:locale)})}
+            {analytics.sources.map(source=>coverageLine(source,t,locale)).filter(Boolean).map((line) => ` ${line}.`).join("")}
             {analytics.sources
               .filter((source) => source.state === "partial" && source.message)
               .map((source) => ` ${source.message}`)
@@ -1346,10 +1339,10 @@ function DashboardContent() {
         setTokenAnalytics(null);
         setTokenStatus({ state: "scanning", scannedAt: null, pending: false });
       }
-      if (result === "error") showToast("Token analytics could not be changed. Try again from the tray menu.");
-      if (result === "busy") showToast("QuotaOps is busy with another action. Try again in a moment.");
+      if (result === "error") showToast(t("Token analytics could not be changed. Try again from the tray menu."));
+      if (result === "busy") showToast(t("QuotaOps is busy with another action. Try again in a moment."));
     } catch {
-      showToast("Token analytics could not be changed. Try again from the tray menu.");
+      showToast(t("Token analytics could not be changed. Try again from the tray menu."));
     } finally {
       setTokenSwitching(false);
       syncNowRef.current?.();
@@ -1529,7 +1522,7 @@ function DashboardContent() {
 
     for (const event of due) {
       seenResetsRef.current.add(event.key);
-      const message = `${event.accountLabel}: ${resetWindowLabel(event.windowLabel)} reset is due.`;
+      const message = t("{account}: {window} reset is due.",{account:event.accountLabel,window:t(resetWindowLabel(event.windowLabel))});
       setToasts((current) => [...current, { id: event.key, message }]);
 
       if ("Notification" in window && Notification.permission === "granted") {
@@ -1545,7 +1538,7 @@ function DashboardContent() {
     } catch {
       // In-app notifications still work.
     }
-  }, [accounts, notificationsEnabled, nowMs, ready]);
+  }, [accounts, notificationsEnabled, nowMs, ready,t]);
 
   useEffect(() => {
     if (!ready) return;
@@ -1632,7 +1625,7 @@ function DashboardContent() {
     if (!("Notification" in window)) {
       setToasts((current) => [
         ...current,
-        { id: String(Date.now()), message: "Notifications are not supported by this browser." },
+        { id: String(Date.now()), message: t("Notifications are not supported by this browser.") },
       ]);
       return;
     }
@@ -1696,7 +1689,7 @@ function DashboardContent() {
 
   const startVoiceCommand = async () => {
     if (getDesktopBridge()) {
-      showToast("Voice input is unavailable in the local-only desktop app.");
+      showToast(t("Voice input is unavailable in the local-only desktop app."));
       return;
     }
     const speechWindow = window as typeof window & {
@@ -1713,7 +1706,7 @@ function DashboardContent() {
       return;
     }
 
-    if (!window.confirm("Browser voice recognition may send microphone audio to your browser provider's speech service. Continue?")) return;
+    if (!window.confirm(t("Browser voice recognition may send microphone audio to your browser provider's speech service. Continue?"))) return;
     if (!(await ensureMicrophonePermission())) {
       setListening(false);
       return;
@@ -1804,7 +1797,7 @@ function DashboardContent() {
   };
 
   const removeAccount = (account: QuotaAccount) => {
-    if (!window.confirm(`Remove ${account.label} from QuotaOps?`)) return;
+    if (!window.confirm(t("Remove {account} from QuotaOps?",{account:account.label}))) return;
     setAccounts((current) => current.filter((item) => item.id !== account.id));
   };
 
@@ -1915,11 +1908,11 @@ function DashboardContent() {
           {overviewCapacity.counts.attention > 0 ? <p className="overview-attention">{locale==="en" ? `${overviewCapacity.counts.attention} account${overviewCapacity.counts.attention === 1 ? "" : "s"} need current readings or setup. Not counted as available.` : t("Accounts needing current readings or setup: {count}. Not counted as available.",{count:overviewCapacity.counts.attention})} <a className="workspace-link" href="#accounts">{t("Review accounts")}</a></p> : null}
           <section className="overview-grid" aria-label={t("Workspace highlights")}>
             <article className="workspace-summary-card">
-              <div className="overview-card-heading"><h2>{t("Smart Account Advisor")}</h2><span className="overview-meta">{TASKS[advisorTask].label}</span></div>
+              <div className="overview-card-heading"><h2>{t("Smart Account Advisor")}</h2><span className="overview-meta">{t(TASKS[advisorTask].label)}</span></div>
               <p>{t("{provider} · {reserve}% reserve per window",{provider:providerLabel(selectedProvider),reserve:TASKS[advisorTask].reserve})}</p>
               <div className="advisor-status" role="status" aria-label={advisor.recommended ? t("Recommended account: {account}; tightest remaining quota: {percent}%",{account:advisor.recommended.account.label,percent:advisor.recommended.remaining.toFixed(1)}) : t("No reliable recommendation")}>
                 <strong>{recommended ? recommended.label : t("No reliable recommendation")}</strong>
-                <span>{advisor.recommended ? advisor.recommended.reason : t("Refresh quota readings or choose a less demanding task.")}</span>
+                <span>{advisor.recommended ? t(advisor.recommended.reason) : t("Refresh quota readings or choose a less demanding task.")}</span>
                 {advisor.recommended ? <span>{t("Tightest remaining quota: {percent}%.",{percent:advisor.recommended.remaining.toFixed(1)})}</span> : null}
               </div>
               <a className="workspace-link" href="#advisor">{t("Open Smart Advisor")}</a>
@@ -1944,31 +1937,31 @@ function DashboardContent() {
                 </label>
                 <label>{t("Task")}{" "}
                   <select value={advisorTask} onChange={event => setAdvisorTask(event.target.value as AdvisorTask)}>
-                    {Object.entries(TASKS).map(([key, profile]) => <option key={key} value={key}>{profile.label}</option>)}
+                    {Object.entries(TASKS).map(([key, profile]) => <option key={key} value={key}>{t(profile.label)}</option>)}
                   </select>
                 </label>
               </div>
               <div className="advisor-status" role="status" aria-label={advisor.recommended ? t("Recommended account: {account}; tightest remaining quota: {percent}%",{account:advisor.recommended.account.label,percent:advisor.recommended.remaining.toFixed(1)}) : t("No reliable recommendation")}>
                 <strong>{recommended ? recommended.label : t("No reliable recommendation")}</strong>
-                <span>{advisor.recommended ? advisor.recommended.reason : t("Refresh quota readings or choose a less demanding task.")}</span>
+                <span>{advisor.recommended ? t(advisor.recommended.reason) : t("Refresh quota readings or choose a less demanding task.")}</span>
                 {advisor.recommended ? <span>
                   {t("Tightest remaining quota: {percent}%.",{percent:advisor.recommended.remaining.toFixed(1)})}
-                  {advisor.recommended.trendKnown || advisor.recommended.trendPartial ? " Trend-adjusted headroom" + (advisor.recommended.trendPartial ? " (partial history)" : "") + ": " + advisor.recommended.projectedRemaining.toFixed(1) + "%." : " Forecast unavailable."}
+                  {advisor.recommended.trendKnown || advisor.recommended.trendPartial ? " "+t("Trend-adjusted headroom")+(advisor.recommended.trendPartial?" "+t("(partial history)"):"")+": "+advisor.recommended.projectedRemaining.toFixed(1)+"%." : " "+t("Forecast unavailable.")}
                 </span> : null}
-                <span>Task reserve: {TASKS[advisorTask].reserve}% in every window. Estimates are not guarantees.</span>
-                {advisor.retained ? <span>Previous recommendation retained within the stability margin.</span> : null}
+                <span>{t("Task reserve: {percent}% in every window. Estimates are not guarantees.",{percent:TASKS[advisorTask].reserve})}</span>
+                {advisor.retained ? <span>{t("Previous recommendation retained within the stability margin.")}</span> : null}
               </div>
               <div className="tips-list advisor-results">
               {advisor.upcomingReset ? <div className="tip-item advisor-result">
-                <strong>{advisor.upcomingReset.account.label} — check after reset</strong>
-                <span>{formatCountdown(advisor.upcomingReset.resetAt, nowMs)}. Refresh before relying on new capacity.</span>
+                <strong>{t("{account} — check after reset",{account:advisor.upcomingReset.account.label})}</strong>
+                <span>{localizedCountdown(advisor.upcomingReset.resetAt,nowMs,locale)}. {t("Refresh before relying on new capacity.")}</span>
               </div> : null}
               {advisor.candidates.map(candidate => <div className="tip-item advisor-result" key={candidate.account.id}>
-                <strong>{candidate.account.label} · {candidate.fit ? "Eligible" : "Low headroom"}</strong>
-                <span>{candidate.remaining.toFixed(1)}% tightest remaining · score {candidate.score.toFixed(1)} · {candidate.reason}</span>
+                <strong>{candidate.account.label} · {t(candidate.fit ? "Eligible" : "Low headroom")}</strong>
+                <span>{t("{percent}% tightest remaining · score {score} · {reason}",{percent:candidate.remaining.toFixed(1),score:candidate.score.toFixed(1),reason:t(candidate.reason)})}</span>
               </div>)}
               {advisor.excluded.map(item => <div className="tip-item advisor-result" key={item.account.id}>
-                <strong>{item.account.label} · Not recommended</strong><span>{item.reason}</span>
+                <strong>{item.account.label} · {t("Not recommended")}</strong><span>{t(item.reason)}</span>
               </div>)}
             </div>
           </section> : null}
@@ -1987,7 +1980,7 @@ function DashboardContent() {
 
           {collectorIssues.length > 0 ? (
             <div className="notice" role="status">
-              <strong>Collector needs attention.</strong>
+              <strong>{t("Collector needs attention.")}</strong>
               <span>{collectorIssues[0]}</span>
             </div>
           ) : null}
@@ -1996,13 +1989,13 @@ function DashboardContent() {
             <div className="notice" role="status">
               <strong>
                 {summary.refresh > 0
-                  ? `${summary.refresh} account${summary.refresh === 1 ? "" : "s"} need updated usage.`
-                  : `${summary.setup} account${summary.setup === 1 ? "" : "s"} need setup.`}
+                  ? (locale==="en"?`${summary.refresh} account${summary.refresh===1?"":"s"} need updated usage.`:t("Accounts needing updated usage: {count}.",{count:summary.refresh}))
+                  : (locale==="en"?`${summary.setup} account${summary.setup===1?"":"s"} need setup.`:t("Accounts needing setup: {count}.",{count:summary.setup}))}
               </strong>
               <span>
                 {summary.refresh > 0
-                  ? "A known reset time has passed. Enter the current quota snapshot."
-                  : "Add the missing reset times to make recommendations reliable."}
+                  ? t("A known reset time has passed. Enter the current quota snapshot.")
+                  : t("Add the missing reset times to make recommendations reliable.")}
               </span>
             </div>
           ) : null}
@@ -2014,7 +2007,7 @@ function DashboardContent() {
             </div>
             <div className="tips-list">
               {accounts.length === 0 ? (
-                <div className="tip-item">Add your first account to start getting capacity tips.</div>
+                <div className="tip-item">{t("Add your first account to start getting capacity tips.")}</div>
               ) : (
                 <>
                   {accounts
@@ -2032,8 +2025,8 @@ function DashboardContent() {
                           <strong>{account.label}</strong>
                           <span>
                             {blocked
-                              ? `${blocked.label} quota is maxed. ${formatCountdown(blocked.resetAt, nowMs)} remaining.`
-                              : "One or more quota windows are at their limit."}
+                              ? t("{window} quota is maxed. {time} remaining.",{window:t(blocked.label),time:localizedCountdown(blocked.resetAt,nowMs,locale)})
+                              : t("One or more quota windows are at their limit.")}
                           </span>
                         </div>
                       );
@@ -2044,7 +2037,7 @@ function DashboardContent() {
                     .map((account) => (
                       <div className="tip-item" key={`refresh-${account.id}`}>
                         <strong>{account.label}</strong>
-                        <span>A known reset was reached. Update the current usage before relying on this account.</span>
+                        <span>{t("A known reset was reached. Update the current usage before relying on this account.")}</span>
                       </div>
                     ))}
                   {accounts
@@ -2053,13 +2046,13 @@ function DashboardContent() {
                     .map((account) => (
                       <div className="tip-item" key={`setup-${account.id}`}>
                         <strong>{account.label}</strong>
-                        <span>Some reset times are missing. Complete setup for accurate status and recommendations.</span>
+                        <span>{t("Some reset times are missing. Complete setup for accurate status and recommendations.")}</span>
                       </div>
                     ))}
                   {recommended ? (
                     <div className="tip-item">
                       <strong>{recommended.label}</strong>
-                      <span>{advisor.recommended?.reason ?? "Recommended for the selected task."}</span>
+                      <span>{t(advisor.recommended?.reason ?? "Recommended for the selected task.")}</span>
                     </div>
                   ) : null}
                 </>
@@ -2073,7 +2066,7 @@ function DashboardContent() {
                 <span className="page-kicker">{t("Accounts")}</span>
                 <h2>{t(view === "usage" ? "Quota windows" : "AI accounts")}</h2>
               </div>
-              <span>{accounts.length + statusOnlyStates.length} account{accounts.length + statusOnlyStates.length === 1 ? "" : "s"}</span>
+              <span>{locale==="en"?`${accounts.length+statusOnlyStates.length} account${accounts.length+statusOnlyStates.length===1?"":"s"}`:t("Accounts: {count}",{count:accounts.length+statusOnlyStates.length})}</span>
             </div>
 
             {accounts.length === 0 && statusOnlyStates.length === 0 ? (
@@ -2081,8 +2074,7 @@ function DashboardContent() {
                 <div className="empty-icon"><AccountsIcon /></div>
                 <h3>{t("Add your first account")}</h3>
                 <p>
-                  Start with one Claude Team account and enter the usage and reset
-                  times shown in Claude. Everything stays in this browser.
+                  {t("Start with one Claude Team account and enter the usage and reset times shown in Claude. Everything stays in this browser.")}
                 </p>
                 <button className="primary-button" type="button" onClick={() => setAddOpen(true)}>
                   <PlusIcon />
@@ -2114,17 +2106,17 @@ function DashboardContent() {
 
           {view === "forecasts" ? <section className="tips-panel" aria-label={t("Quota forecasts")}>
             <div className="tips-heading"><span className="page-kicker">{t("Current model")}</span><h2>{t("Trend-adjusted headroom")}</h2></div>
-            <p className="workspace-description">Forecasts use the existing Smart Advisor's recent observations for {providerLabel(selectedProvider)} and the {TASKS[advisorTask].label.toLowerCase()} horizon ({TASKS[advisorTask].hours * 60} minutes). Time-to-exhaustion ETA is not implemented yet. Estimates are not guarantees.</p>
+            <p className="workspace-description">{t("Forecasts use the existing Smart Advisor's recent observations for {provider} and the {task} horizon ({minutes} minutes). Time-to-exhaustion ETA is not implemented yet. Estimates are not guarantees.",{provider:providerLabel(selectedProvider),task:locale==="en"?TASKS[advisorTask].label.toLowerCase():t(TASKS[advisorTask].label),minutes:TASKS[advisorTask].hours*60})}</p>
             <a className="workspace-link" href="#advisor">{t("Change provider or task in Smart Advisor")}</a>
             <div className="tips-list">
               {advisor.candidates.length === 0 ? <div className="tip-item">{t("No eligible readings for this provider.")}</div> : null}
               {advisor.candidates.map(candidate => <div className="tip-item" key={candidate.account.id}>
                 <strong>{candidate.account.label}</strong>
                 <span>{candidate.trendKnown || candidate.trendPartial
-                  ? candidate.projectedRemaining.toFixed(1) + "% projected tightest headroom" + (candidate.trendPartial ? " (partial history)" : "")
-                  : "Insufficient recent observations — forecast unavailable."}</span>
+                  ? t("{percent}% projected tightest headroom",{percent:candidate.projectedRemaining.toFixed(1)}) + (candidate.trendPartial ? " "+t("(partial history)") : "")
+                  : t("Insufficient recent observations — forecast unavailable.")}</span>
               </div>)}
-              {advisor.excluded.map(item => <div className="tip-item" key={item.account.id}><strong>{item.account.label}</strong><span>Not forecast: {item.reason}</span></div>)}
+              {advisor.excluded.map(item => <div className="tip-item" key={item.account.id}><strong>{item.account.label}</strong><span>{t("Not forecast: {reason}",{reason:t(item.reason)})}</span></div>)}
             </div>
           </section> : null}
 
