@@ -105,6 +105,32 @@ export function migrateConsent(record: Record<string, unknown>): TokenAnalyticsC
   return { claudeCode: legacy, codex: legacy };
 }
 
+/**
+ * Windows can temporarily refuse an atomic replacement while another
+ * process (for example a filesystem scanner) holds an incompatible handle.
+ * Retry only the same rename, under the existing config transaction lock.
+ * Never unlink the destination, rewrite it in place, or rerun the mutation.
+ * A persistent denial still fails closed and leaves the old config intact.
+ */
+export async function replaceCollectorConfigFile(
+  temporary: string,
+  destination: string,
+  move: (from: string, to: string) => Promise<void> = rename,
+  pause: (ms: number) => Promise<unknown> = delay,
+  platform: NodeJS.Platform = process.platform,
+): Promise<void> {
+  for (let attempt = 0; ; attempt++) {
+    try {
+      await move(temporary, destination);
+      return;
+    } catch (error) {
+      const code = (error as NodeJS.ErrnoException).code;
+      if (platform !== "win32" || (code !== "EPERM" && code !== "EBUSY") || attempt >= 5) throw error;
+      await pause(50);
+    }
+  }
+}
+
 async function writeCollectorConfigLocked(
   config: CollectorConfig,
 ): Promise<void> {
@@ -125,7 +151,7 @@ async function writeCollectorConfigLocked(
     await writeFile(temporary, JSON.stringify(config, null, 2) + "\n", {
       encoding: "utf8", mode: 0o600, flag: "wx",
     });
-    await rename(temporary, path);
+    await replaceCollectorConfigFile(temporary, path);
   } finally { await rm(temporary, { force: true }).catch(() => undefined); }
 }
 
