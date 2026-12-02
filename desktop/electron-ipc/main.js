@@ -33,7 +33,7 @@ const {
   resolveStaticAsset,
 } = require("./security.js");
 const { RefreshScheduler } = require("./scheduler.js");
-const { createUpdateManager, validateUpdateGate } = require("./update-manager.js");
+const { createUpdateManager, createWindowsUpdateVerifier, validateUpdateGate } = require("./update-manager.js");
 const UPDATE_POLICY = require("./update-policy.json");
 
 const STATIC_ROOT = app.isPackaged
@@ -1036,9 +1036,21 @@ function configureSignedUpdates() {
     startupMark("auto_update_dependency_missing");
     return;
   }
+  if (typeof updater.verifyUpdateCodeSignature !== "function") {
+    startupMark("auto_update_verifier_unavailable");
+    return;
+  }
+  const verifyDownloadedFile = createWindowsUpdateVerifier(UPDATE_POLICY.expectedPublisherName);
+  updater.verifyUpdateCodeSignature = async (publishers, installerPath) => (
+    Array.isArray(publishers) && publishers.length === 1 &&
+    publishers[0] === UPDATE_POLICY.expectedPublisherName &&
+    await verifyDownloadedFile(installerPath)
+      ? null : "Windows did not verify the approved QuotaOps publisher"
+  );
   let lastNotifiedUpdate = null;
   updateManager = createUpdateManager({
     updater,
+    verifyDownloadedFile,
     onChange: ({ state, version }) => {
       refreshTray();
       if (state === "available" && version &&
