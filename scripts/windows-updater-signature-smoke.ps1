@@ -59,6 +59,9 @@ const { createWindowsUpdateVerifier } = require("./desktop/electron-ipc/update-m
           code: err?.code ?? 0, signal: err?.signal ?? null,
           stdoutBytes: Buffer.byteLength(stdout), stderrBytes: Buffer.byteLength(stderr),
           standardHostStream: stderr.startsWith("#< CLIXML"),
+          osResult: stdout.match(/QUOTAOPS_SIGNATURE_(?:OS_ERROR [A-Za-z0-9.,_:-]+|STATUS \d+)/)?.[0] ?? null,
+          hostErrorId: stderr.replaceAll("_x000D_", "\n").replaceAll("_x000A_", "\n")
+            .match(/FullyQualifiedErrorId\s*:\s*([A-Za-z0-9.,_:-]+)/)?.[1] ?? null,
         }));
       }
       cb(err, stdout, stderr);
