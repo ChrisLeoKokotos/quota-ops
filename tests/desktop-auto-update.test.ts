@@ -189,6 +189,10 @@ test("Windows signature check fails closed if the OS verifier cannot confirm the
         callback: (err: Error | null, out: string, warnings: string) => void) => {
         assert.match(program, /System32.*powershell.exe$/);
         assert.equal(args.includes(installer), false);
+        assert.equal(args.at(-2), "-EncodedCommand");
+        const command = Buffer.from(args.at(-1) ?? "", "base64").toString("utf16le");
+        assert.match(command, /Get-AuthenticodeSignature/);
+        assert.doesNotMatch(command, /QuotaOps\.exe/);
         assert.equal(options.shell, false);
         assert.equal(options.env.QUOTAOPS_UPDATE_SIGNATURE_PATH, installer);
         callback(error, stdout, stderr);
