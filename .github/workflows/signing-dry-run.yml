@@ -95,9 +95,7 @@ jobs:
         if: always()
         shell: pwsh
         run: |
-          if ($env:QUOTAOPS_EXPECTED_SIGNER_THUMBPRINT -match '^[0-9A-F]{40} { Remove-Item $env:QUOTAOPS_DRY_RUN_CERT_PATH -ErrorAction SilentlyContinue }
-          if ($env:CSC_LINK) { Remove-Item $env:CSC_LINK -ErrorAction SilentlyContinue }
-) {
+          if ($env:QUOTAOPS_EXPECTED_SIGNER_THUMBPRINT -match '^[0-9A-F]{40}$') {
             $root = "Cert:\LocalMachine\Root\$($env:QUOTAOPS_EXPECTED_SIGNER_THUMBPRINT)"
             if (Test-Path -LiteralPath $root) { Remove-Item -LiteralPath $root -ErrorAction Stop }
           }
