@@ -51,7 +51,19 @@ try {
 const assert = require("node:assert/strict");
 const { createWindowsUpdateVerifier } = require("./desktop/electron-ipc/update-manager.js");
 (async () => {
-  const valid = createWindowsUpdateVerifier(process.env.QO_SMOKE_PUBLISHER);
+  const { execFile } = require("node:child_process");
+  const valid = createWindowsUpdateVerifier(process.env.QO_SMOKE_PUBLISHER, {
+    exec: (program, args, options, cb) => execFile(program, args, options, (err, stdout, stderr) => {
+      if (err || stdout.trim() !== "QUOTAOPS_SIGNATURE_OK") {
+        console.log("Verifier diagnostic: " + JSON.stringify({
+          code: err?.code ?? 0, signal: err?.signal ?? null,
+          stdoutBytes: Buffer.byteLength(stdout), stderrBytes: Buffer.byteLength(stderr),
+          standardHostStream: stderr.startsWith("#< CLIXML"),
+        }));
+      }
+      cb(err, stdout, stderr);
+    }),
+  });
   const wrongPublisher = createWindowsUpdateVerifier("Different CI publisher");
   assert.equal(await valid(process.env.QO_SMOKE_SIGNED), true, "trusted test publisher");
   assert.equal(await wrongPublisher(process.env.QO_SMOKE_SIGNED), false, "wrong publisher");
