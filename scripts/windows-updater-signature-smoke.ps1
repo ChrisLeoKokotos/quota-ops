@@ -19,12 +19,13 @@ $work = Join-Path $env:RUNNER_TEMP ("quotaops-update-signature-" + [Guid]::NewGu
 $addedTrust = $false
 New-Item -ItemType Directory -Path $work | Out-Null
 try {
-  $rootPath = "Cert:\CurrentUser\Root\$($cert.Thumbprint)"
+  $rootPath = "Cert:\LocalMachine\Root\$($cert.Thumbprint)"
   if (Test-Path -LiteralPath $rootPath) { throw 'Unexpected pre-existing test trust entry.' }
   $cer = Join-Path $work 'throwaway.cer'
   Export-Certificate -Cert $cert -FilePath $cer | Out-Null
+  # The hosted VM is disposable and already elevated; the user store can show a trust prompt.
   $addedTrust = $true
-  Import-Certificate -FilePath $cer -CertStoreLocation 'Cert:\CurrentUser\Root' | Out-Null
+  Import-Certificate -FilePath $cer -CertStoreLocation 'Cert:\LocalMachine\Root' | Out-Null
 
   $tampered = Join-Path $work 'tampered-installer.exe'
   Copy-Item -LiteralPath $signed -Destination $tampered
