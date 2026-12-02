@@ -66,7 +66,11 @@ function validateUpdateGate({ isPackaged, platform, resourcesPath, policy,
 const SIGNATURE_CHECK = [
   '$ErrorActionPreference = "Stop"',
   '$ProgressPreference = "SilentlyContinue"',
-  'try { $sig = Get-AuthenticodeSignature -LiteralPath $env:QUOTAOPS_UPDATE_SIGNATURE_PATH -ErrorAction Stop } catch {',
+  'try {',
+  '  $securityModule = Join-Path $PSHOME "Modules\\Microsoft.PowerShell.Security\\Microsoft.PowerShell.Security.psd1"',
+  '  Import-Module -Name $securityModule -ErrorAction Stop',
+  '  $sig = Microsoft.PowerShell.Security\\Get-AuthenticodeSignature -LiteralPath $env:QUOTAOPS_UPDATE_SIGNATURE_PATH -ErrorAction Stop',
+  '} catch {',
   '  Write-Output ("QUOTAOPS_SIGNATURE_OS_ERROR " + $_.FullyQualifiedErrorId)',
   '  exit 11',
   '}',
@@ -91,6 +95,10 @@ function createWindowsUpdateVerifier(expectedPublisherName, {
     if (!localAbsolute(windowsRoot) || !localAbsolute(installerPath) ||
         typeof expectedPublisherName !== "string" || !expectedPublisherName) return false;
     const powerShell = win32.join(windowsRoot, "System32", "WindowsPowerShell", "v1.0", "powershell.exe");
+    // A PowerShell 7 parent can pass incompatible module search roots to
+    // Windows PowerShell 5.1. Use only its system module for signature checks.
+    const windowsEnvironment = Object.fromEntries(Object.entries(process.env)
+      .filter(([name]) => name.toLowerCase() !== "psmodulepath"));
     return new Promise((resolve) => {
       try {
         exec(powerShell, ["-NoLogo", "-NoProfile", "-NonInteractive", "-EncodedCommand", SIGNATURE_CHECK_ENCODED], {
@@ -100,7 +108,7 @@ function createWindowsUpdateVerifier(expectedPublisherName, {
           maxBuffer: 8_192,
           encoding: "utf8",
           env: {
-            ...process.env,
+            ...windowsEnvironment,
             QUOTAOPS_UPDATE_SIGNATURE_PATH: installerPath,
             QUOTAOPS_EXPECTED_UPDATE_PUBLISHER: expectedPublisherName,
           },
