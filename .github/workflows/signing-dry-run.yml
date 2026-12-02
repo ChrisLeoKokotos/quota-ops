@@ -65,6 +65,7 @@ jobs:
         run: node desktop/build-signed-candidate.mjs
 
       - name: Verify the updater enforces Windows signatures
+        timeout-minutes: 2
         shell: pwsh
         run: ./scripts/windows-updater-signature-smoke.ps1
 
@@ -94,5 +95,11 @@ jobs:
         if: always()
         shell: pwsh
         run: |
+          if ($env:QUOTAOPS_EXPECTED_SIGNER_THUMBPRINT -match '^[0-9A-F]{40} { Remove-Item $env:QUOTAOPS_DRY_RUN_CERT_PATH -ErrorAction SilentlyContinue }
+          if ($env:CSC_LINK) { Remove-Item $env:CSC_LINK -ErrorAction SilentlyContinue }
+) {
+            $root = "Cert:\LocalMachine\Root\$($env:QUOTAOPS_EXPECTED_SIGNER_THUMBPRINT)"
+            if (Test-Path -LiteralPath $root) { Remove-Item -LiteralPath $root -ErrorAction Stop }
+          }
           if ($env:QUOTAOPS_DRY_RUN_CERT_PATH) { Remove-Item $env:QUOTAOPS_DRY_RUN_CERT_PATH -ErrorAction SilentlyContinue }
           if ($env:CSC_LINK) { Remove-Item $env:CSC_LINK -ErrorAction SilentlyContinue }
