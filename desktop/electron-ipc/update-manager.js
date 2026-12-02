@@ -3,7 +3,8 @@
 // Only the trusted Electron main process owns the updater. No renderer IPC,
 // no provider token, no arbitrary URL and no webview controls are added here.
 const { existsSync, readFileSync } = require("node:fs");
-const { join } = require("node:path");
+const { join, win32 } = require("node:path");
+const { execFile } = require("node:child_process");
 
 const POLL_MS = 12 * 60 * 60 * 1000;
 const EXPECTED_OWNER = "ChrisLeoKokotos";
@@ -60,7 +61,49 @@ function validateUpdateGate({ isPackaged, platform, resourcesPath, policy,
     names[0] === policy.expectedPublisherName;
 }
 
-function createUpdateManager({ updater, onChange = () => {}, askInstall,
+// Use a literal, trusted Windows verifier command. Pass the file as data,
+// not command text, and fail closed on missing tooling or unreadable results.
+const SIGNATURE_CHECK = [
+  '$ErrorActionPreference = "Stop"',
+  '$sig = Get-AuthenticodeSignature -LiteralPath $env:QUOTAOPS_UPDATE_SIGNATURE_PATH',
+  'if ($sig.Status -ne "Valid" -or $null -eq $sig.SignerCertificate) { exit 1 }',
+  '$publisher = $sig.SignerCertificate.GetNameInfo([System.Security.Cryptography.X509Certificates.X509NameType]::SimpleName, $false)',
+  '[Console]::OutputEncoding = [System.Text.UTF8Encoding]::new($false)',
+  'ConvertTo-Json -Compress -InputObject $publisher',
+].join('; ');
+
+function createWindowsUpdateVerifier(expectedPublisherName, {
+  exec = execFile,
+  windowsRoot = process.env.SystemRoot,
+} = {}) {
+  const localAbsolute = (p) => typeof p === "string" &&
+    /^[A-Za-z]:[\\/]/.test(p) && !/[\x00-\x1f]/.test(p);
+  return async (installerPath) => {
+    if (!localAbsolute(windowsRoot) || !localAbsolute(installerPath) ||
+        typeof expectedPublisherName !== "string" || !expectedPublisherName) return false;
+    const powerShell = win32.join(windowsRoot, "System32", "WindowsPowerShell", "v1.0", "powershell.exe");
+    return new Promise((resolve) => {
+      try {
+        exec(powerShell, ["-NoLogo", "-NoProfile", "-NonInteractive", "-Command", SIGNATURE_CHECK], {
+          shell: false,
+          windowsHide: true,
+          timeout: 20_000,
+          maxBuffer: 8_192,
+          encoding: "utf8",
+          env: { ...process.env, QUOTAOPS_UPDATE_SIGNATURE_PATH: installerPath },
+        }, (error, stdout, stderr) => {
+          if (error || stderr || typeof stdout !== "string") return resolve(false);
+          try { resolve(JSON.parse(stdout.trim()) === expectedPublisherName); }
+          catch { resolve(false); }
+        });
+      } catch {
+        resolve(false);
+      }
+    });
+  };
+}
+
+function createUpdateManager({ updater, onChange = () => {}, askInstall, verifyDownloadedFile,
   requestQuitForInstall, setIntervalFn = setInterval, clearIntervalFn = clearInterval }) {
   if (!updater || typeof updater.on !== "function" ||
       typeof updater.checkForUpdates !== "function" ||
@@ -76,6 +119,8 @@ function createUpdateManager({ updater, onChange = () => {}, askInstall,
   let checking = false;
   let downloading = false;
   let installing = false;
+  let confirming = false;
+  let readyFile = null;
   const emit = () => onChange({ state, version });
 
   // No installs on close, no prereleases, no downgrades, no implicit downloads.
@@ -105,7 +150,16 @@ function createUpdateManager({ updater, onChange = () => {}, askInstall,
   updater.on("update-available", (info) => transition("available", info));
   updater.on("update-not-available", () => transition("idle"));
   updater.on("download-progress", () => transition("downloading"));
-  updater.on("update-downloaded", (info) => transition("ready", info));
+  updater.on("update-downloaded", (info) => {
+    if (stopped || installing) return;
+    if (typeof info?.downloadedFile !== "string" || !info.downloadedFile) {
+      readyFile = null;
+      transition("error");
+      return;
+    }
+    readyFile = info.downloadedFile;
+    transition("ready", info);
+  });
   updater.on("update-cancelled", () => transition("available"));
   // Do not expose raw exception messages: release URLs/headers may be private.
   updater.on("error", () => transition("error"));
@@ -141,21 +195,34 @@ function createUpdateManager({ updater, onChange = () => {}, askInstall,
   }
 
   async function install() {
-    if (stopped || installing || state !== "ready") return false;
-    if (typeof askInstall !== "function" || typeof requestQuitForInstall !== "function") return false;
-    let confirmed = false;
-    try { confirmed = await askInstall(version); } catch { return false; }
-    if (!confirmed || stopped || state !== "ready" || installing) return false;
-    installing = true;
-    state = "installing";
-    emit();
+    if (stopped || installing || confirming || state !== "ready" || !readyFile ||
+        typeof askInstall !== "function" || typeof requestQuitForInstall !== "function" ||
+        typeof verifyDownloadedFile !== "function") return false;
+    const approvedFile = readyFile;
+    const approvedVersion = version;
+    const stillCurrent = () => !stopped && !installing && state === "ready" &&
+      version === approvedVersion && readyFile === approvedFile;
+    confirming = true;
     try {
+      if (!await askInstall(approvedVersion) || !stillCurrent()) return false;
+      // Recheck even cached files immediately before requesting the normal
+      // shutdown. No approval or valid signature means no installer launch.
+      if (await verifyDownloadedFile(approvedFile) !== true) {
+        if (stillCurrent()) transition("error");
+        return false;
+      }
+      if (!stillCurrent()) return false;
+      installing = true;
+      state = "installing";
+      emit();
       requestQuitForInstall();
       return true;
     } catch {
       installing = false;
-      transition("error");
+      if (!stopped && readyFile === approvedFile && version === approvedVersion) transition("error");
       return false;
+    } finally {
+      confirming = false;
     }
   }
 
@@ -185,4 +252,4 @@ function createUpdateManager({ updater, onChange = () => {}, askInstall,
   };
 }
 
-module.exports = { POLL_MS, createUpdateManager, validateUpdateGate };
+module.exports = { POLL_MS, createUpdateManager, createWindowsUpdateVerifier, validateUpdateGate };
