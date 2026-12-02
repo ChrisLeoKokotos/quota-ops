@@ -10,6 +10,7 @@ on:
     paths:
       - "desktop/**"
       - "collector/**"
+      - "scripts/windows-updater-signature-smoke.ps1"
       - ".github/workflows/signing-dry-run.yml"
   workflow_dispatch:
 
@@ -62,6 +63,10 @@ jobs:
         env:
           QUOTAOPS_SIGNING_DRY_RUN: "1"
         run: node desktop/build-signed-candidate.mjs
+
+      - name: Verify the updater enforces Windows signatures
+        shell: pwsh
+        run: ./scripts/windows-updater-signature-smoke.ps1
 
       - name: Branded executable icon present
         shell: pwsh
