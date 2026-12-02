@@ -65,6 +65,25 @@ test("unsigned and non-Windows builds categorically refuse update access", () =>
   ]) assert.equal(gate(override), false);
 });
 
+test("validates the public release metadata and single signer emitted by electron-builder", () => {
+  const built = [
+    "provider: github",
+    "owner: ChrisLeoKokotos",
+    "repo: quota-ops",
+    "releaseType: release",
+    "updaterCacheDirName: quotaops-desktop-updater",
+    "publisherName:",
+    "  - So Homely Software",
+  ].join("\n");
+  assert.equal(gate({ readText: () => built }), true);
+  assert.equal(gate({ readText: () => built.replace("  - So Homely Software", "  - Wrong Signer") }), false);
+  assert.equal(gate({ readText: () => built + "\n  - Extra Signer" }), false);
+  for (const extra of ["private: true", "releaseType: draft", "verifyUpdateCodeSignature: false", "host: other.example"]) {
+    assert.equal(gate({ readText: () => built + "\n" + extra }), false);
+  }
+  assert.equal(gate({ readText: () => built.replace("releaseType: release", "releaseType: draft") }), false);
+});
+
 test("real installed unsigned policy is disabled in Git-tracked configuration", async () => {
   const config = JSON.parse(await readFile(new URL(
     "../desktop/electron-ipc/update-policy.json", import.meta.url), "utf8"));
