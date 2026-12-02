@@ -65,11 +65,15 @@ function validateUpdateGate({ isPackaged, platform, resourcesPath, policy,
 // not command text, and fail closed on missing tooling or unreadable results.
 const SIGNATURE_CHECK = [
   '$ErrorActionPreference = "Stop"',
+  '$ProgressPreference = "SilentlyContinue"',
+  '$WarningPreference = "Stop"',
   '$sig = Get-AuthenticodeSignature -LiteralPath $env:QUOTAOPS_UPDATE_SIGNATURE_PATH',
   'if ($sig.Status -ne "Valid" -or $null -eq $sig.SignerCertificate) { exit 1 }',
   '$publisher = $sig.SignerCertificate.GetNameInfo([System.Security.Cryptography.X509Certificates.X509NameType]::SimpleName, $false)',
   '[Console]::OutputEncoding = [System.Text.UTF8Encoding]::new($false)',
-  'ConvertTo-Json -Compress -InputObject $publisher',
+  'if ($publisher -cne $env:QUOTAOPS_EXPECTED_UPDATE_PUBLISHER) { exit 2 }',
+  'Write-Output "QUOTAOPS_SIGNATURE_OK"',
+  'exit 0',
 ].join('; ');
 const SIGNATURE_CHECK_ENCODED = Buffer.from(SIGNATURE_CHECK, 'utf16le').toString('base64');
 
@@ -91,11 +95,16 @@ function createWindowsUpdateVerifier(expectedPublisherName, {
           timeout: 20_000,
           maxBuffer: 8_192,
           encoding: "utf8",
-          env: { ...process.env, QUOTAOPS_UPDATE_SIGNATURE_PATH: installerPath },
+          env: {
+            ...process.env,
+            QUOTAOPS_UPDATE_SIGNATURE_PATH: installerPath,
+            QUOTAOPS_EXPECTED_UPDATE_PUBLISHER: expectedPublisherName,
+          },
         }, (error, stdout, stderr) => {
-          if (error || stderr || typeof stdout !== "string") return resolve(false);
-          try { resolve(JSON.parse(stdout.trim()) === expectedPublisherName); }
-          catch { resolve(false); }
+          // PowerShell may emit host transport messages on stderr. Only a
+          // zero exit and our exact post-verification token are affirmative.
+          resolve(!error && typeof stdout === "string" &&
+            stdout.trim() === "QUOTAOPS_SIGNATURE_OK");
         });
       } catch {
         resolve(false);
