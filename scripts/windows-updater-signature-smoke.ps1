@@ -6,7 +6,8 @@ if ($env:GITHUB_ACTIONS -ne 'true' -or $env:RUNNER_OS -ne 'Windows') {
 }
 $publisher = 'QuotaOps CI signing dry run (untrusted, not distributable)'
 $cert = Get-Item -LiteralPath $env:QUOTAOPS_DRY_RUN_CERT_PATH
-if ($cert.Subject -cne "CN=$publisher" -or
+$actualPublisher = $cert.GetNameInfo([System.Security.Cryptography.X509Certificates.X509NameType]::SimpleName, $false)
+if ($actualPublisher -cne $publisher -or
     $cert.Thumbprint -cne $env:QUOTAOPS_EXPECTED_SIGNER_THUMBPRINT) {
   throw 'Unexpected certificate; refusing to alter the test trust store.'
 }
