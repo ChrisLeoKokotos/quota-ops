@@ -33,7 +33,7 @@ const {
   resolveStaticAsset,
 } = require("./security.js");
 const { RefreshScheduler } = require("./scheduler.js");
-const { createUpdateManager, validateUpdateGate } = require("./update-manager.js");
+const { createUpdateManager, createWindowsUpdateVerifier, validateUpdateGate } = require("./update-manager.js");
 const UPDATE_POLICY = require("./update-policy.json");
 
 const STATIC_ROOT = app.isPackaged
@@ -95,6 +95,7 @@ let collectorStarted = false;
 // graceful collector shutdown used by Quit.
 let updateManager = null;
 let installUpdateOnQuit = false;
+let lastInAppUpdateOffer = null;
 
 // Explicit opt-in startup markers: no account names, URLs, paths, cookies,
 // bearer tokens, HTTP bodies or raw stack traces ever enter the probe output.
@@ -395,6 +396,7 @@ function createWindow() {
   // Closing the window hides it; quitting is a separate, explicit action.
   // Settings must say so plainly, because a window that will not close is
   // otherwise indistinguishable from a bug.
+  mainWindow.on("focus", () => { void offerUpdateInApp(); });
   mainWindow.on("close", (event) => {
     if (quitting) return;
     event.preventDefault();
@@ -1016,6 +1018,44 @@ function showWindow() {
   mainWindow.focus();
 }
 
+// Electron's main process owns the in-app prompt: no installer API is
+// exposed to the renderer. Background availability remains in the tray.
+async function offerUpdateInApp() {
+  const window = mainWindow;
+  const manager = updateManager;
+  const offer = manager?.status();
+  if (quitting || !manager || !window || window.isDestroyed() ||
+      !window.isFocused() || offer?.state !== "available" ||
+      !offer.version || lastInAppUpdateOffer === offer.version) return;
+
+  lastInAppUpdateOffer = offer.version;
+  try {
+    const { response } = await dialog.showMessageBox(window, {
+      type: "info",
+      buttons: ["Not now", "Download update"],
+      defaultId: 0,
+      cancelId: 0,
+      noLink: true,
+      title: "QuotaOps update",
+      message: `QuotaOps ${offer.version} is available.`,
+      detail: "QuotaOps will ask before installing and restarting.",
+    });
+    const current = manager.status();
+    if (response !== 1 || quitting || updateManager !== manager ||
+        current.state !== "available" || current.version !== offer.version) return;
+    if (await manager.download()) {
+      // If the app is no longer in front, leave the signed update ready in the tray.
+      const ready = manager.status();
+      if (!quitting && !window.isDestroyed() && window.isFocused() &&
+          ready.state === "ready" && ready.version === offer.version) {
+        await manager.install();
+      }
+    }
+  } catch {
+    startupMark("in_app_update_offer_unavailable");
+  }
+}
+
 function configureSignedUpdates() {
   const allowed = validateUpdateGate({
     isPackaged: app.isPackaged,
@@ -1036,11 +1076,24 @@ function configureSignedUpdates() {
     startupMark("auto_update_dependency_missing");
     return;
   }
+  if (typeof updater.verifyUpdateCodeSignature !== "function") {
+    startupMark("auto_update_verifier_unavailable");
+    return;
+  }
+  const verifyDownloadedFile = createWindowsUpdateVerifier(UPDATE_POLICY.expectedPublisherName);
+  updater.verifyUpdateCodeSignature = async (publishers, installerPath) => (
+    Array.isArray(publishers) && publishers.length === 1 &&
+    publishers[0] === UPDATE_POLICY.expectedPublisherName &&
+    await verifyDownloadedFile(installerPath)
+      ? null : "Windows did not verify the approved QuotaOps publisher"
+  );
   let lastNotifiedUpdate = null;
   updateManager = createUpdateManager({
     updater,
+    verifyDownloadedFile,
     onChange: ({ state, version }) => {
       refreshTray();
+      if (state === "available") void offerUpdateInApp();
       if (state === "available" && version &&
           lastNotifiedUpdate !== version && Notification.isSupported()) {
         lastNotifiedUpdate = version;
