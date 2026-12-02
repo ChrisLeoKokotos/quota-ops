@@ -37,6 +37,13 @@ try {
     $file.Position = 4096
     $file.WriteByte([byte]($byte -bxor 1))
   } finally { $file.Dispose() }
+  $native = Get-AuthenticodeSignature -LiteralPath $signed
+  $nativeName = if ($native.SignerCertificate) {
+    $native.SignerCertificate.GetNameInfo([System.Security.Cryptography.X509Certificates.X509NameType]::SimpleName, $false)
+  } else { '' }
+  if ($native.Status -ne 'Valid' -or $nativeName -cne $publisher) {
+    throw "Windows fixture did not establish the expected signature (status: $($native.Status); signer matches: $($nativeName -ceq $publisher))."
+  }
   $env:QO_SMOKE_SIGNED = $signed
   $env:QO_SMOKE_TAMPERED = $tampered
   $env:QO_SMOKE_PUBLISHER = $publisher
