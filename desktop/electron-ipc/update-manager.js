@@ -66,15 +66,19 @@ function validateUpdateGate({ isPackaged, platform, resourcesPath, policy,
 const SIGNATURE_CHECK = [
   '$ErrorActionPreference = "Stop"',
   '$ProgressPreference = "SilentlyContinue"',
-  '$WarningPreference = "Stop"',
-  '$sig = Get-AuthenticodeSignature -LiteralPath $env:QUOTAOPS_UPDATE_SIGNATURE_PATH',
-  'if ($sig.Status -ne "Valid" -or $null -eq $sig.SignerCertificate) { exit 1 }',
-  '$publisher = $sig.SignerCertificate.GetNameInfo([System.Security.Cryptography.X509Certificates.X509NameType]::SimpleName, $false)',
-  '[Console]::OutputEncoding = [System.Text.UTF8Encoding]::new($false)',
-  'if ($publisher -cne $env:QUOTAOPS_EXPECTED_UPDATE_PUBLISHER) { exit 2 }',
-  'Write-Output "QUOTAOPS_SIGNATURE_OK"',
+  'try { $sig = Get-AuthenticodeSignature -LiteralPath $env:QUOTAOPS_UPDATE_SIGNATURE_PATH -ErrorAction Stop } catch {',
+  '  Write-Output ("QUOTAOPS_SIGNATURE_OS_ERROR " + $_.FullyQualifiedErrorId)',
+  '  exit 11',
+  '}',
+  'if ($sig.Status -ne "Valid" -or $null -eq $sig.SignerCertificate) {',
+  '  Write-Output ("QUOTAOPS_SIGNATURE_STATUS " + [int]$sig.Status)',
+  '  exit 10',
+  '}',
+  'try { $publisher = $sig.SignerCertificate.GetNameInfo([System.Security.Cryptography.X509Certificates.X509NameType]::SimpleName, $false) } catch { exit 13 }',
+  'if ($publisher -cne $env:QUOTAOPS_EXPECTED_UPDATE_PUBLISHER) { exit 12 }',
+  '[Console]::WriteLine("QUOTAOPS_SIGNATURE_OK")',
   'exit 0',
-].join('; ');
+].join('\n');
 const SIGNATURE_CHECK_ENCODED = Buffer.from(SIGNATURE_CHECK, 'utf16le').toString('base64');
 
 function createWindowsUpdateVerifier(expectedPublisherName, {
