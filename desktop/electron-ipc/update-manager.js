@@ -71,6 +71,7 @@ const SIGNATURE_CHECK = [
   '[Console]::OutputEncoding = [System.Text.UTF8Encoding]::new($false)',
   'ConvertTo-Json -Compress -InputObject $publisher',
 ].join('; ');
+const SIGNATURE_CHECK_ENCODED = Buffer.from(SIGNATURE_CHECK, 'utf16le').toString('base64');
 
 function createWindowsUpdateVerifier(expectedPublisherName, {
   exec = execFile,
@@ -84,7 +85,7 @@ function createWindowsUpdateVerifier(expectedPublisherName, {
     const powerShell = win32.join(windowsRoot, "System32", "WindowsPowerShell", "v1.0", "powershell.exe");
     return new Promise((resolve) => {
       try {
-        exec(powerShell, ["-NoLogo", "-NoProfile", "-NonInteractive", "-Command", SIGNATURE_CHECK], {
+        exec(powerShell, ["-NoLogo", "-NoProfile", "-NonInteractive", "-EncodedCommand", SIGNATURE_CHECK_ENCODED], {
           shell: false,
           windowsHide: true,
           timeout: 20_000,
