@@ -35,21 +35,29 @@ function validateUpdateGate({ isPackaged, platform, resourcesPath, policy,
   let config;
   try { config = readText(configPath); } catch { return false; }
   if (typeof config !== "string" || config.length > 16_384) return false;
-  // The normal electron-builder GitHub provider config is flat YAML.
-  // Refuse unknown/ambiguous formats rather than assuming signing is active.
-  const lines = config.split(/\r?\n/);
-  const unique = (key) => {
-    const matches = lines.map((line) => {
-      const m = line.match(new RegExp(`^${key}:\\s*(.*)$`));
-      if (!m) return null;
-      return m[1].trim().replace(/^["']|["']$/g, "");
-    }).filter((v) => v !== null);
-    return matches.length === 1 ? matches[0] : null;
-  };
-  return unique("provider") === "github" &&
-    unique("owner") === EXPECTED_OWNER &&
-    unique("repo") === EXPECTED_REPO &&
-    unique("publisherName") === policy.expectedPublisherName;
+  // Use the same safe YAML parser as the pinned updater. The builder emits
+  // publisherName as a list; exactly one approved signer is allowed.
+  let metadata;
+  try {
+    const yaml = require("js-yaml");
+    metadata = yaml.load(config, { schema: yaml.CORE_SCHEMA });
+  } catch {
+    return false;
+  }
+  if (!metadata || Object.getPrototypeOf(metadata) !== Object.prototype) return false;
+  const allowedKeys = new Set([
+    "provider", "owner", "repo", "releaseType", "updaterCacheDirName", "publisherName",
+  ]);
+  if (Object.keys(metadata).some((key) => !allowedKeys.has(key))) return false;
+  if (Object.hasOwn(metadata, "releaseType") && metadata.releaseType !== "release") return false;
+  if (Object.hasOwn(metadata, "updaterCacheDirName") &&
+      (typeof metadata.updaterCacheDirName !== "string" ||
+       !/^[A-Za-z0-9][A-Za-z0-9_-]{0,127}$/.test(metadata.updaterCacheDirName))) return false;
+  const names = Array.isArray(metadata.publisherName)
+    ? metadata.publisherName : [metadata.publisherName];
+  return metadata.provider === "github" && metadata.owner === EXPECTED_OWNER &&
+    metadata.repo === EXPECTED_REPO && names.length === 1 &&
+    names[0] === policy.expectedPublisherName;
 }
 
 function createUpdateManager({ updater, onChange = () => {}, askInstall,
