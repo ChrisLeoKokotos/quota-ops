@@ -177,11 +177,12 @@ test("approving a cached update still requires a valid Windows signature", async
 test("Windows signature check fails closed if the OS verifier cannot confirm the exact publisher", async () => {
   const installer = "C:\\Test\\QuotaOps.exe";
   for (const [error, stdout, stderr, expected] of [
-    [null, '"So Homely Software"', "", true],
-    [null, '"Wrong Signer"', "", false],
+    [null, "QUOTAOPS_SIGNATURE_OK", "", true],
+    [new Error("wrong signer"), "", "", false],
     [new Error("unavailable"), "", "", false],
-    [null, "not json", "", false],
-    [null, '"So Homely Software"', "warning", false],
+    [null, "unexpected stdout", "", false],
+    [new Error("failed"), "QUOTAOPS_SIGNATURE_OK", "error", false],
+    [null, "QUOTAOPS_SIGNATURE_OK", "host transport info", true],
   ] as const) {
     const verify = createWindowsUpdateVerifier("So Homely Software", {
       windowsRoot: "C:\\Windows",
@@ -195,6 +196,7 @@ test("Windows signature check fails closed if the OS verifier cannot confirm the
         assert.doesNotMatch(command, /QuotaOps\.exe/);
         assert.equal(options.shell, false);
         assert.equal(options.env.QUOTAOPS_UPDATE_SIGNATURE_PATH, installer);
+        assert.equal(options.env.QUOTAOPS_EXPECTED_UPDATE_PUBLISHER, "So Homely Software");
         callback(error, stdout, stderr);
       },
     });
