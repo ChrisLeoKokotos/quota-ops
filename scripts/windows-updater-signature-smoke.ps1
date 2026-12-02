@@ -1,10 +1,11 @@
 # Windows CI only. Trusts the specific throwaway certificate only during this test.
 # Never runs an installer, publishes an artifact, or reads production signing material.
 $ErrorActionPreference = 'Stop'
-if ($env:GITHUB_ACTIONS -ne 'true' -or $env:RUNNER_OS -ne 'Windows') {
+if ($env:GITHUB_ACTIONS -ne 'true' -or $env:RUNNER_OS -ne 'Windows' -or
+    $env:RUNNER_ENVIRONMENT -ne 'github-hosted') {
   throw 'Run this smoke test only on the disposable Windows CI runner.'
 }
-$publisher = 'QuotaOps CI signing dry run (untrusted, not distributable)'
+$publisher = 'QuotaOps CI Signing Dry Run'
 $cert = Get-Item -LiteralPath $env:QUOTAOPS_DRY_RUN_CERT_PATH
 $actualPublisher = $cert.GetNameInfo([System.Security.Cryptography.X509Certificates.X509NameType]::SimpleName, $false)
 if ($actualPublisher -cne $publisher -or
