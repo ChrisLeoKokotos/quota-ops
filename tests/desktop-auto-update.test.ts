@@ -5,9 +5,10 @@ import { readFile } from "node:fs/promises";
 import test from "node:test";
 
 const require = createRequire(import.meta.url);
-const { createUpdateManager, validateUpdateGate } =
+const { createUpdateManager, createWindowsUpdateVerifier, validateUpdateGate } =
   require("../desktop/electron-ipc/update-manager.js") as {
     validateUpdateGate: (data: Record<string, unknown>) => boolean;
+    createWindowsUpdateVerifier: (expected: string, options: Record<string, unknown>) => (installerPath: string) => Promise<boolean>;
     createUpdateManager: (options: Record<string, unknown>) => {
       status(): { state: string; version: string | null };
       start(): void;
@@ -29,7 +30,7 @@ class FakeUpdater extends EventEmitter {
   downloads = 0;
   installs = 0;
   async checkForUpdates() { this.checks += 1; this.emit("checking-for-update"); }
-  async downloadUpdate() { this.downloads += 1; this.emit("update-downloaded", { version: "0.2.0" }); }
+  async downloadUpdate() { this.downloads += 1; this.emit("update-downloaded", { version: "0.2.0", downloadedFile: "C:\\Test\\QuotaOps.exe" }); }
   quitAndInstall() { this.installs += 1; }
 }
 
@@ -110,6 +111,7 @@ test("checks are periodic but downloading and installation require human consent
   const manager = createUpdateManager({
     updater: backend,
     askInstall: async () => confirm,
+    verifyDownloadedFile: async () => true,
     requestQuitForInstall: () => { shutdownRequested += 1; },
     setIntervalFn: (fn: () => void) => { tick = fn; return { unref() {} }; },
     clearIntervalFn: () => { tick = null; },
@@ -151,6 +153,51 @@ test("disabled manager refuses duplicate downloads and unauthorised installs", a
   assert.equal(await manager.install(), false);
   manager.stop();
   assert.equal(await manager.check(), false);
+});
+
+test("approving a cached update still requires a valid Windows signature", async () => {
+  const backend = new FakeUpdater();
+  let requests = 0;
+  let verifications = 0;
+  const manager = createUpdateManager({
+    updater: backend,
+    askInstall: async () => true,
+    verifyDownloadedFile: async () => { verifications += 1; return false; },
+    requestQuitForInstall: () => { requests += 1; },
+  });
+  backend.emit("update-available", { version: "0.2.0" });
+  await manager.download();
+  assert.equal(await manager.install(), false);
+  assert.equal(verifications, 1);
+  assert.equal(manager.status().state, "error");
+  assert.equal(manager.launchInstaller(), false);
+  assert.equal(requests, 0);
+});
+
+test("Windows signature check fails closed if the OS verifier cannot confirm the exact publisher", async () => {
+  const installer = "C:\\Test\\QuotaOps.exe";
+  for (const [error, stdout, stderr, expected] of [
+    [null, '"So Homely Software"', "", true],
+    [null, '"Wrong Signer"', "", false],
+    [new Error("unavailable"), "", "", false],
+    [null, "not json", "", false],
+    [null, '"So Homely Software"', "warning", false],
+  ] as const) {
+    const verify = createWindowsUpdateVerifier("So Homely Software", {
+      windowsRoot: "C:\\Windows",
+      exec: (program: string, args: string[], options: {shell: boolean; env: Record<string, string>},
+        callback: (err: Error | null, out: string, warnings: string) => void) => {
+        assert.match(program, /System32.*powershell.exe$/);
+        assert.equal(args.includes(installer), false);
+        assert.equal(options.shell, false);
+        assert.equal(options.env.QUOTAOPS_UPDATE_SIGNATURE_PATH, installer);
+        callback(error, stdout, stderr);
+      },
+    });
+    assert.equal(await verify(installer), expected);
+  }
+  const verifyWithoutRoot = createWindowsUpdateVerifier("So Homely Software", { windowsRoot: "" });
+  assert.equal(await verifyWithoutRoot(installer), false);
 });
 
 test("renderer IPC surface is unchanged; only main owns updater", async () => {
