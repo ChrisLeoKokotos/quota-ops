@@ -1,0 +1,138 @@
+name: Windows signed installer upgrade retention
+# Validation-only: both binaries use the candidate source, with an older synthetic
+# package version for the first installer. No real signing, trust changes or uploads.
+on:
+  pull_request:
+    paths:
+      - ".github/workflows/windows-signed-upgrade-retention.yml"
+
+permissions:
+  contents: read
+
+jobs:
+  retention:
+    if: github.event.pull_request.head.ref == 'validation/windows-signed-upgrade-retention' && github.event.pull_request.head.repo.full_name == github.repository
+    runs-on: windows-latest
+    timeout-minutes: 45
+    env:
+      NEXT_TELEMETRY_DISABLED: "1"
+      QUOTAOPS_SIGNING_DRY_RUN: "1"
+    steps:
+      - name: Require a disposable runner
+        shell: pwsh
+        run: |
+          if ($env:RUNNER_ENVIRONMENT -ne 'github-hosted' -or $env:GITHUB_ACTIONS -ne 'true') {
+            throw 'Disposable GitHub-hosted runner required'
+          }
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Set up Node.js
+        uses: actions/setup-node@820762786026740c76f36085b0efc47a31fe5020 # v7.0.0
+        with:
+          node-version: "22.21.0"
+          cache: npm
+
+      - name: Install locked dependencies without lifecycle scripts
+        run: |
+          npm ci --ignore-scripts --no-audit --no-fund
+          npm ci --prefix desktop/electron-ipc --ignore-scripts --no-audit --no-fund
+
+      - name: Create throwaway code-signing certificate
+        shell: pwsh
+        run: |
+          $cert = New-SelfSignedCertificate -Type CodeSigningCert `
+            -Subject "CN=QuotaOps CI signing dry run (untrusted, not distributable)" `
+            -CertStoreLocation Cert:\CurrentUser\My -NotAfter (Get-Date).AddDays(1)
+          $password = [Convert]::ToBase64String((1..24 | ForEach-Object { Get-Random -Maximum 256 }))
+          Write-Output "::add-mask::$password"
+          $pfx = Join-Path $env:RUNNER_TEMP "dry-run-signing.pfx"
+          Export-PfxCertificate -Cert $cert -FilePath $pfx `
+            -Password (ConvertTo-SecureString $password -AsPlainText -Force) | Out-Null
+          "CSC_LINK=$pfx" >> $env:GITHUB_ENV
+          "CSC_KEY_PASSWORD=$password" >> $env:GITHUB_ENV
+          "QUOTAOPS_EXPECTED_SIGNER_THUMBPRINT=$($cert.Thumbprint)" >> $env:GITHUB_ENV
+          "QUOTAOPS_DRY_RUN_CERT_PATH=Cert:\CurrentUser\My\$($cert.Thumbprint)" >> $env:GITHUB_ENV
+
+      - name: Build two signed installers without publishing
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $package = (Resolve-Path 'desktop/electron-ipc/package.json').Path
+          $original = [IO.File]::ReadAllText($package)
+          $baseline = $original | ConvertFrom-Json
+          if ($baseline.version -ne '0.2.0') { throw 'Unexpected validation candidate version' }
+          $baseline.version = '0.1.99'
+          try {
+            [IO.File]::WriteAllText($package, ($baseline | ConvertTo-Json -Depth 20))
+            node desktop/build-signed-candidate.mjs
+            if ($LASTEXITCODE -ne 0) { throw 'Baseline build failed' }
+            Copy-Item 'release/windows/QuotaOps-Setup-0.1.99-x64.exe' $env:RUNNER_TEMP
+            $baselineHash = (Get-FileHash 'release/windows/win-unpacked/QuotaOps.exe').Hash
+            "QUOTAOPS_BASELINE_EXE_HASH=$baselineHash" >> $env:GITHUB_ENV
+          } finally {
+            [IO.File]::WriteAllText($package, $original)
+          }
+          node desktop/build-signed-candidate.mjs
+          if ($LASTEXITCODE -ne 0) { throw 'Candidate build failed' }
+          $candidateHash = (Get-FileHash 'release/windows/win-unpacked/QuotaOps.exe').Hash
+          if ($candidateHash -eq $baselineHash) { throw 'Expected distinct app binaries' }
+          "QUOTAOPS_CANDIDATE_EXE_HASH=$candidateHash" >> $env:GITHUB_ENV
+
+      - name: Install baseline and verify it starts
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $app = Join-Path $env:LOCALAPPDATA 'Programs\QuotaOps'
+          if (Test-Path $app) { throw 'Install directory already exists' }
+          $setup = Join-Path $env:RUNNER_TEMP 'QuotaOps-Setup-0.1.99-x64.exe'
+          $p = Start-Process -FilePath $setup -ArgumentList '/S' -Wait -PassThru
+          if ($p.ExitCode -ne 0) { throw "Baseline installer failed: $($p.ExitCode)" }
+          $exe = Join-Path $app 'QuotaOps.exe'
+          if ((Get-FileHash $exe).Hash -ne $env:QUOTAOPS_BASELINE_EXE_HASH) { throw 'Wrong baseline binary' }
+          node scripts/windows-packaged-startup-smoke.mjs --quit --installed
+          if ($LASTEXITCODE -ne 0) { throw 'Baseline app smoke failed' }
+
+      - name: Upgrade in place and verify synthetic data survives
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $app = Join-Path $env:LOCALAPPDATA 'Programs\QuotaOps'
+          $collector = Join-Path $env:USERPROFILE '.quotaops'
+          $profile = Join-Path $env:APPDATA 'QuotaOps'
+          $stores = @($collector, $profile)
+          foreach ($dir in $stores) {
+            if (Test-Path $dir) { throw "Expected a clean synthetic profile: $dir" }
+            New-Item -ItemType Directory -Path $dir | Out-Null
+          }
+          $fixtures = @{
+            (Join-Path $collector 'collector.json') = '{"version":1,"port":4317,"pollIntervalSeconds":420,"tokenAnalyticsEnabled":false,"tokenAnalyticsSources":{"claudeCode":false,"codex":false},"accounts":[]}'
+            (Join-Path $profile 'Preferences') = '{"spellcheck":{"dictionaries":["el"]}}'
+            (Join-Path $profile 'upgrade-ci-synthetic-data.txt') = 'synthetic-only fixture'
+          }
+          $hashes = @{}
+          foreach ($path in $fixtures.Keys) {
+            [IO.File]::WriteAllText($path, $fixtures[$path])
+            $hashes[$path] = (Get-FileHash -LiteralPath $path).Hash
+          }
+          $setup = (Resolve-Path 'release/windows/QuotaOps-Setup-0.2.0-x64.exe').Path
+          $p = Start-Process -FilePath $setup -ArgumentList '/S' -Wait -PassThru
+          if ($p.ExitCode -ne 0) { throw "Upgrade installer failed: $($p.ExitCode)" }
+          $exe = Join-Path $app 'QuotaOps.exe'
+          if ((Get-FileHash $exe).Hash -ne $env:QUOTAOPS_CANDIDATE_EXE_HASH) { throw 'Upgrade did not replace the executable' }
+          foreach ($path in $hashes.Keys) {
+            if (!(Test-Path -LiteralPath $path) -or (Get-FileHash -LiteralPath $path).Hash -ne $hashes[$path]) {
+              throw "Upgrade changed or removed fixture: $(Split-Path -Leaf $path)"
+            }
+          }
+          node scripts/windows-packaged-startup-smoke.mjs --quit --installed
+          if ($LASTEXITCODE -ne 0) { throw 'Upgraded app smoke failed' }
+          'PASS: signed installer replaced the app and preserved all three synthetic fixtures byte-for-byte.'
+      - name: Remove throwaway certificate
+        if: always()
+        shell: pwsh
+        run: |
+          if ($env:QUOTAOPS_DRY_RUN_CERT_PATH) { Remove-Item $env:QUOTAOPS_DRY_RUN_CERT_PATH -ErrorAction SilentlyContinue }
+          if ($env:CSC_LINK) { Remove-Item $env:CSC_LINK -ErrorAction SilentlyContinue }
