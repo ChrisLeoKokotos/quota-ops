@@ -13,6 +13,8 @@ cargo +1.92.0 run --release --locked --manifest-path desktop/native-rust/Cargo.t
 
 The preview covers manual Claude, OpenAI and Google quota accounts, quota windows, reset countdowns, the manual capacity recommendation, local Token Analytics, the manual Smart Advisor, themes and local state. Press **Add account** to start. Reset input accepts an explicit timezone offset, for example `2027-01-03T18:00:00+02:00`. It does not poll provider services or open browser profiles.
 
+The Capacity view shows a previously full window whose reset time has passed as **Refresh required** and labels its old percentage as a last reading. A due reset does not invent a fresh percentage. Another window with an unexpired full reading remains visibly at its limit. The Codex quota projection identifies canonical 5-hour/weekly windows by their exact duration, not response order; unsupported durations are not silently relabelled.
+
 ## Local Token Analytics and manual Smart Advisor
 
 The **Token Analytics** tab does not scan automatically. A button explicitly starts a one-shot background read of either Claude Code's standard project JSONL logs or Codex's standard active and archived JSONL logs. The source files can contain prompts and responses; the preview keeps only the aggregate view (all time, today, 7 days, 30 days), with nothing persisted or transmitted. Canceling clears the current results; size, time and file-count limits or unreadable records are shown as partial. Claude duplicates are consolidated per message. Codex suppresses cumulative duplicates, archived copies and known fork replays; cached input is not added again. Per-account attribution, nonstandard log roots and incremental/cached scans are out of scope for this first port.

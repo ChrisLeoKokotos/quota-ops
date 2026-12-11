@@ -99,21 +99,45 @@ fn rounded(percent: f64) -> f64 {
     (percent * 10.0).round() / 10.0
 }
 
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum WindowState {
+    Available,
+    Low,
+    Exhausted,
+    RefreshRequired,
+    Unknown,
+}
+
+/// A due reset invalidates the last reading before evaluating its percentage.
+/// It does not imply the provider has reset or that capacity is available.
+pub fn window_state(window: &Window, now: DateTime<Utc>) -> WindowState {
+    let Some(reset) = window.reset_at.as_deref().and_then(reset_time) else {
+        return WindowState::Unknown;
+    };
+    if !(0.0..=100.0).contains(&window.used_percent) {
+        return WindowState::Unknown;
+    }
+    if reset <= now {
+        WindowState::RefreshRequired
+    } else if window.used_percent >= 100.0 {
+        WindowState::Exhausted
+    } else if rounded(window.used_percent) >= 85.0 {
+        WindowState::Low
+    } else {
+        WindowState::Available
+    }
+}
+
 pub fn status(account: &Account, now: DateTime<Utc>) -> Status {
     let mut exhausted = 0;
     let (mut stale, mut unknown, mut low) = (false, false, false);
     for window in &account.windows {
-        let Some(reset) = window.reset_at.as_deref().and_then(reset_time) else {
-            unknown = true;
-            continue;
-        };
-        let used = rounded(window.used_percent);
-        if used >= 100.0 {
-            exhausted += 1;
-        } else if reset <= now {
-            stale = true;
-        } else if used >= 85.0 {
-            low = true;
+        match window_state(window, now) {
+            WindowState::Exhausted => exhausted += 1,
+            WindowState::RefreshRequired => stale = true,
+            WindowState::Unknown => unknown = true,
+            WindowState::Low => low = true,
+            WindowState::Available => {}
         }
     }
     if account.windows.is_empty() {

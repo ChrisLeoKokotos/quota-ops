@@ -4,7 +4,8 @@ use chrono::{SecondsFormat, Utc};
 use eframe::egui;
 use quotaops_native::advisor::{Task, advise};
 use quotaops_native::{
-    Account, MAX_WINDOWS, Provider, State, Window, bounded_read, countdown, recommended, status,
+    Account, MAX_WINDOWS, Provider, State, Window, WindowState, bounded_read, countdown,
+    recommended, status, window_state,
 };
 use std::{
     cell::Cell,
@@ -127,7 +128,6 @@ impl eframe::App for Desktop {
                 ctx.request_repaint_after(Duration::from_millis(100));
             }
         } else if !self.showing_tokens
-            && !self.showing_advisor
             && self.editor.is_none()
             && let Some(delay) = quotaops_native::next_countdown_update(&self.state.accounts, now)
         {
@@ -255,15 +255,41 @@ impl eframe::App for Desktop {
                                     });
                                 }
                                 for w in &a.windows {
-                                    ui.label(format!(
-                                        "{} · {}",
-                                        w.label,
-                                        countdown(w.reset_at.as_deref(), now)
-                                    ));
-                                    ui.add(
-                                        egui::ProgressBar::new((w.used_percent / 100.0) as f32)
-                                            .show_percentage(),
-                                    );
+                                    let label = match w.id.as_str() {
+                                        "five-hour" => "5-hour",
+                                        "weekly" => "Weekly",
+                                        _ => &w.label,
+                                    };
+                                    let used = if w.used_percent < 100.0 && w.used_percent >= 99.95
+                                    {
+                                        "<100%".to_owned()
+                                    } else {
+                                        format!("{:.1}%", w.used_percent)
+                                    };
+                                    let state = window_state(w, now);
+                                    match state {
+                                        WindowState::RefreshRequired => {
+                                            ui.label(format!("{label} · Reset due · Refresh required (last reading: {used})"));
+                                        }
+                                        WindowState::Unknown => {
+                                            ui.label(format!("{label} · Reset unknown (last reading: {used})"));
+                                        }
+                                        _ => {
+                                            let constraint = if state == WindowState::Exhausted {
+                                                " · At limit"
+                                            } else {
+                                                ""
+                                            };
+                                            ui.label(format!(
+                                                "{label}{constraint} · {} until reset",
+                                                countdown(w.reset_at.as_deref(), now)
+                                            ));
+                                            ui.add(
+                                                egui::ProgressBar::new((w.used_percent / 100.0) as f32)
+                                                    .text(used),
+                                            );
+                                        }
+                                    }
                                 }
                             });
                         });
@@ -535,6 +561,14 @@ fn run() -> Result<(), Box<dyn Error>> {
     if smoke {
         let mut a = Editor::new().account;
         a.label = "Synthetic smoke account".into();
+        let now = Utc::now();
+        for (window, reset) in a.windows.iter_mut().zip([
+            now - chrono::TimeDelta::minutes(1),
+            now + chrono::TimeDelta::days(1),
+        ]) {
+            window.used_percent = 100.0;
+            window.reset_at = Some(reset.to_rfc3339());
+        }
         state.accounts.push(a);
     }
     let options = eframe::NativeOptions {

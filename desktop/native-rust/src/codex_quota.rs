@@ -23,8 +23,8 @@ pub struct QuotaWindow {
 
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub struct CodexQuota {
-    pub primary: QuotaWindow,
-    pub secondary: QuotaWindow,
+    pub five_hour: QuotaWindow,
+    pub weekly: QuotaWindow,
     // These are independent authoritative signals. In particular None is
     // unknown; it must never be treated as allowed or not reached.
     pub ordinary_usage_allowed: Option<bool>,
@@ -145,12 +145,14 @@ pub fn project_codex_quota(
         .secondary
         .ok_or(QuotaError::UnsupportedQuota)?
         .project(now)?;
-    if primary.duration_minutes >= secondary.duration_minutes {
-        return Err(QuotaError::UnsupportedQuota);
-    }
+    let (five_hour, weekly) = match (primary.duration_minutes, secondary.duration_minutes) {
+        (300, 10_080) => (primary, secondary),
+        (10_080, 300) => (secondary, primary),
+        _ => return Err(QuotaError::UnsupportedQuota),
+    };
     Ok(CodexQuota {
-        primary,
-        secondary,
+        five_hour,
+        weekly,
         ordinary_usage_allowed: body.ordinary_usage_allowed,
         spend_control_reached: bucket.spend_control_reached,
     })
@@ -195,11 +197,25 @@ mod tests {
         r["result"]["rateLimitsByLimitId"] = json!({"codex":bucket(),"other":{"ignored":[12]}});
         r["result"]["rateLimits"]["primary"]["usedPercent"] = json!(99);
         let q = project(&r).unwrap();
-        assert_eq!((q.primary.used_percent, q.secondary.used_percent), (38, 69));
+        assert_eq!((q.five_hour.used_percent, q.weekly.used_percent), (38, 69));
         assert_eq!(q.ordinary_usage_allowed, Some(false));
         assert_eq!(q.spend_control_reached, Some(true));
 
         r["result"]["rateLimitsByLimitId"] = json!({"other":bucket()});
+        assert_eq!(project(&r), Err(QuotaError::UnsupportedQuota));
+    }
+
+    #[test]
+    fn assigns_windows_by_duration_even_when_provider_order_is_reversed() {
+        let mut r = reply();
+        let bucket = &mut r["result"]["rateLimits"];
+        let first = bucket["primary"].take();
+        bucket["primary"] = bucket["secondary"].take();
+        bucket["secondary"] = first;
+        let q = project(&r).unwrap();
+        assert_eq!((q.five_hour.used_percent, q.weekly.used_percent), (38, 69));
+
+        r["result"]["rateLimits"]["secondary"]["windowDurationMins"] = json!(360);
         assert_eq!(project(&r), Err(QuotaError::UnsupportedQuota));
     }
 

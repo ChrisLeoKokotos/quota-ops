@@ -1,5 +1,8 @@
 use chrono::{DateTime, Utc};
-use quotaops_native::{Account, Provider, State, Status, Window, countdown, recommended, status};
+use quotaops_native::{
+    Account, Provider, State, Status, Window, WindowState, countdown, recommended, status,
+    window_state,
+};
 
 const NOW: &str = "2027-01-02T12:00:00Z";
 const FUTURE: &str = "2027-01-02T18:00:00Z";
@@ -33,6 +36,8 @@ fn status_precedence_matches_manual_dashboard() {
     assert_eq!(status(&account("x", 30.0, 40.0), n), Status::Available);
     assert_eq!(status(&account("x", 84.95, 10.0), n), Status::Low);
     let mut x = account("x", 99.96, 20.0);
+    assert_eq!(status(&x, n), Status::Low);
+    x.windows[0].used_percent = 100.0;
     assert_eq!(status(&x, n), Status::Limited);
     x.windows[1].used_percent = 100.0;
     assert_eq!(status(&x, n), Status::Exhausted);
@@ -41,6 +46,27 @@ fn status_precedence_matches_manual_dashboard() {
     assert_eq!(status(&x, n), Status::NeedsSetup);
     x.windows[1].reset_at = Some(NOW.into());
     assert_eq!(status(&x, n), Status::RefreshRequired);
+}
+
+#[test]
+fn past_full_five_hour_is_stale_not_weekly_and_never_optimistically_available() {
+    let n = now();
+    let mut row = account("x", 100.0, 42.0);
+    row.windows[0].reset_at = Some(NOW.into());
+    assert_eq!(
+        window_state(&row.windows[0], n),
+        WindowState::RefreshRequired
+    );
+    assert_eq!(window_state(&row.windows[1], n), WindowState::Available);
+    assert_eq!(status(&row, n), Status::RefreshRequired);
+    assert!(recommended(std::slice::from_ref(&row), n).is_none());
+    row.windows[1].used_percent = 100.0;
+    assert_eq!(window_state(&row.windows[1], n), WindowState::Exhausted);
+    assert_eq!(status(&row, n), Status::Limited);
+    row.windows[0].used_percent = 2.0;
+    row.windows[0].reset_at = Some(FUTURE.into());
+    assert_eq!(window_state(&row.windows[0], n), WindowState::Available);
+    assert_eq!(status(&row, n), Status::Limited);
 }
 
 #[test]
