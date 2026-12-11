@@ -1,0 +1,431 @@
+use chrono::{SecondsFormat, Utc};
+use eframe::egui;
+use quotaops_native::{
+    Account, MAX_WINDOWS, Provider, State, Window, bounded_read, countdown, recommended, status,
+};
+use std::{
+    error::Error,
+    fs::{self, File, OpenOptions},
+    path::{Path, PathBuf},
+    time::Duration,
+};
+
+struct Editor {
+    account: Account,
+    resets: Vec<String>,
+}
+
+impl Editor {
+    fn new() -> Self {
+        let windows = [("five-hour", "5-hour"), ("weekly", "Weekly")]
+            .into_iter()
+            .map(|(id, label)| Window {
+                id: id.into(),
+                label: label.into(),
+                used_percent: 0.0,
+                reset_at: None,
+            })
+            .collect();
+        Self {
+            account: Account {
+                id: uuid::Uuid::new_v4().to_string(),
+                label: String::new(),
+                provider: Provider::Claude,
+                plan: "Manual".into(),
+                windows,
+                updated_at: timestamp(),
+            },
+            resets: vec![String::new(); 2],
+        }
+    }
+
+    fn from_account(account: &Account) -> Self {
+        Self {
+            account: account.clone(),
+            resets: account
+                .windows
+                .iter()
+                .map(|w| w.reset_at.clone().unwrap_or_default())
+                .collect(),
+        }
+    }
+
+    fn snapshot(&self) -> Account {
+        let mut a = self.account.clone();
+        a.label = a.label.trim().into();
+        a.plan = a.plan.trim().into();
+        a.updated_at = timestamp();
+        for (window, reset) in a.windows.iter_mut().zip(&self.resets) {
+            let reset = reset.trim();
+            window.reset_at = (!reset.is_empty()).then(|| reset.into());
+        }
+        a
+    }
+}
+
+fn timestamp() -> String {
+    Utc::now().to_rfc3339_opts(SecondsFormat::Secs, true)
+}
+
+struct Desktop {
+    state: State,
+    path: Option<PathBuf>,
+    _lock: Option<File>,
+    editor: Option<Editor>,
+    confirm_delete: Option<String>,
+    message: Option<String>,
+    save_enabled: bool,
+    smoke_frames: Option<u8>,
+}
+
+impl Desktop {
+    fn commit(&mut self, next: State) -> bool {
+        let Some(path) = self.path.as_deref().filter(|_| self.save_enabled) else {
+            return false;
+        };
+        match next.save(path) {
+            Ok(()) => {
+                self.state = next;
+                self.message = None;
+                true
+            }
+            Err(error) => {
+                self.message = Some(error.to_string());
+                false
+            }
+        }
+    }
+}
+
+impl eframe::App for Desktop {
+    fn update(&mut self, ctx: &egui::Context, _frame: &mut eframe::Frame) {
+        if let Some(frames) = &mut self.smoke_frames {
+            if *frames == 0 {
+                ctx.send_viewport_cmd(egui::ViewportCommand::Close);
+            } else {
+                *frames -= 1;
+                ctx.request_repaint_after(Duration::from_millis(100));
+            }
+        } else if self
+            .state
+            .accounts
+            .iter()
+            .any(|a| a.windows.iter().any(|w| w.reset_at.is_some()))
+        {
+            // No background loop polling providers; repaint only to keep visible countdowns fresh.
+            ctx.request_repaint_after(Duration::from_secs(10));
+        }
+        let now = Utc::now();
+        egui::CentralPanel::default().show(ctx, |ui| {
+            ui.horizontal_wrapped(|ui| {
+                ui.heading("QuotaOps");
+                ui.label("Native preview");
+                if ui
+                    .add_enabled(self.save_enabled, egui::Button::new("Add account"))
+                    .clicked()
+                {
+                    self.editor = Some(Editor::new());
+                    self.confirm_delete = None;
+                }
+                if ui
+                    .add_enabled(
+                        self.save_enabled,
+                        egui::Button::new(if self.state.dark {
+                            "Light theme"
+                        } else {
+                            "Dark theme"
+                        }),
+                    )
+                    .clicked()
+                {
+                    let mut next = self.state.clone();
+                    next.dark = !next.dark;
+                    if self.commit(next) {
+                        ctx.set_visuals(if self.state.dark {
+                            egui::Visuals::dark()
+                        } else {
+                            egui::Visuals::light()
+                        });
+                    }
+                }
+            });
+            ui.label("Manual quotas · Local only · No provider connections");
+            if let Some(message) = &self.message {
+                ui.colored_label(ui.visuals().error_fg_color, message);
+            }
+            ui.separator();
+            egui::ScrollArea::vertical().show(ui, |ui| {
+                if self.editor.is_some() {
+                    self.edit(ui);
+                } else {
+                    if let Some(a) = recommended(&self.state.accounts, now) {
+                        ui.label(
+                            egui::RichText::new(format!("Best available: {}", a.label)).strong(),
+                        );
+                        ui.add_space(8.0);
+                    }
+                    if self.state.accounts.is_empty() {
+                        ui.label("Add an account to track capacity and reset times.");
+                    }
+                    let mut edit = None;
+                    let mut remove = None;
+                    for a in &self.state.accounts {
+                        ui.push_id(&a.id, |ui| {
+                            ui.group(|ui| {
+                                ui.horizontal_wrapped(|ui| {
+                                    ui.label(egui::RichText::new(&a.label).strong());
+                                    ui.label(format!(
+                                        "{} · {} · {}",
+                                        a.provider.label(),
+                                        a.plan,
+                                        status(a, now).label()
+                                    ));
+                                    if ui
+                                        .add_enabled(self.save_enabled, egui::Button::new("Edit"))
+                                        .clicked()
+                                    {
+                                        edit = Some(Editor::from_account(a));
+                                    }
+                                    if ui
+                                        .add_enabled(
+                                            self.save_enabled,
+                                            egui::Button::new("Remove…"),
+                                        )
+                                        .clicked()
+                                    {
+                                        self.confirm_delete = Some(a.id.clone());
+                                    }
+                                });
+                                if self.confirm_delete.as_ref() == Some(&a.id) {
+                                    ui.horizontal_wrapped(|ui| {
+                                        ui.label("Remove this account from the native preview?");
+                                        if ui.button("Keep account").clicked() {
+                                            self.confirm_delete = None;
+                                        }
+                                        if ui.button("Confirm removal").clicked() {
+                                            remove = Some(a.id.clone());
+                                        }
+                                    });
+                                }
+                                for w in &a.windows {
+                                    ui.label(format!(
+                                        "{} · {}",
+                                        w.label,
+                                        countdown(w.reset_at.as_deref(), now)
+                                    ));
+                                    ui.add(
+                                        egui::ProgressBar::new((w.used_percent / 100.0) as f32)
+                                            .show_percentage(),
+                                    );
+                                }
+                            });
+                        });
+                        ui.add_space(8.0);
+                    }
+                    if let Some(editor) = edit {
+                        self.editor = Some(editor);
+                        self.confirm_delete = None;
+                    }
+                    if let Some(id) = remove {
+                        let mut next = self.state.clone();
+                        next.accounts.retain(|a| a.id != id);
+                        if self.commit(next) {
+                            self.confirm_delete = None;
+                        }
+                    }
+                }
+            });
+        });
+    }
+}
+
+impl Desktop {
+    fn edit(&mut self, ui: &mut egui::Ui) {
+        let editor = self.editor.as_mut().expect("editor open");
+        ui.heading("Manual account");
+        ui.horizontal_wrapped(|ui| {
+            let label = ui.label("Account label");
+            ui.add(egui::TextEdit::singleline(&mut editor.account.label).char_limit(120))
+                .labelled_by(label.id);
+        });
+        egui::ComboBox::from_label("Provider")
+            .selected_text(editor.account.provider.label())
+            .show_ui(ui, |ui| {
+                for p in [Provider::Claude, Provider::OpenAi, Provider::Google] {
+                    ui.selectable_value(&mut editor.account.provider, p, p.label());
+                }
+            });
+        ui.horizontal_wrapped(|ui| {
+            let label = ui.label("Plan");
+            ui.add(egui::TextEdit::singleline(&mut editor.account.plan).char_limit(120))
+                .labelled_by(label.id);
+        });
+        let mut remove = None;
+        for (i, (w, reset)) in editor
+            .account
+            .windows
+            .iter_mut()
+            .zip(&mut editor.resets)
+            .enumerate()
+        {
+            ui.push_id(&w.id, |ui| {
+                ui.group(|ui| {
+                    ui.horizontal_wrapped(|ui| {
+                        let label = ui.label("Window label");
+                        ui.add(egui::TextEdit::singleline(&mut w.label).char_limit(120))
+                            .labelled_by(label.id);
+                        ui.add(
+                            egui::DragValue::new(&mut w.used_percent)
+                                .range(0.0..=100.0)
+                                .speed(0.1)
+                                .suffix("% used"),
+                        );
+                        if ui.button("Remove window").clicked() {
+                            remove = Some(i);
+                        }
+                    });
+                    ui.horizontal_wrapped(|ui| {
+                        let label = ui.label("Reset (RFC 3339, optional)");
+                        ui.add(
+                            egui::TextEdit::singleline(reset)
+                                .char_limit(48)
+                                .hint_text("2027-01-03T18:00:00+02:00"),
+                        )
+                        .labelled_by(label.id);
+                    });
+                });
+            });
+        }
+        if let Some(i) = remove {
+            editor.account.windows.remove(i);
+            editor.resets.remove(i);
+        }
+        if ui
+            .add_enabled(
+                editor.account.windows.len() < MAX_WINDOWS,
+                egui::Button::new("Add quota window"),
+            )
+            .clicked()
+        {
+            editor.account.windows.push(Window {
+                id: uuid::Uuid::new_v4().to_string(),
+                label: "Custom".into(),
+                used_percent: 0.0,
+                reset_at: None,
+            });
+            editor.resets.push(String::new());
+        }
+        let (mut save, mut cancel) = (false, false);
+        ui.horizontal(|ui| {
+            save = ui.button("Save account").clicked();
+            cancel = ui.button("Cancel").clicked();
+        });
+        if cancel {
+            self.editor = None;
+            self.message = None;
+        } else if save {
+            let account = editor.snapshot();
+            let mut next = self.state.clone();
+            if let Some(row) = next.accounts.iter_mut().find(|a| a.id == account.id) {
+                *row = account;
+            } else {
+                next.accounts.push(account);
+            }
+            if self.commit(next) {
+                self.editor = None;
+            }
+        }
+    }
+}
+
+fn acquire_lock(path: &Path) -> Result<File, Box<dyn Error>> {
+    fs::create_dir_all(path)?;
+    let f = OpenOptions::new()
+        .read(true)
+        .write(true)
+        .create(true)
+        .truncate(false)
+        .open(path.join("state.lock"))?;
+    f.try_lock().map_err(|error| {
+        format!(
+            "Cannot lock native state. Close other QuotaOps Native instances and try again: {error}"
+        )
+    })?;
+    Ok(f)
+}
+
+fn run() -> Result<(), Box<dyn Error>> {
+    let args: Vec<_> = std::env::args_os().skip(1).collect();
+    let smoke = args.len() == 1 && args[0] == "--smoke";
+    let import = args.len() == 2 && args[0] == "--import-manual";
+    if !args.is_empty() && !smoke && !import {
+        return Err("Usage: quotaops-native [--smoke | --import-manual FILE]".into());
+    }
+    let (path, lock) = if smoke {
+        (None, None)
+    } else {
+        let project = directories::ProjectDirs::from("gr", "So Homely", "QuotaOps Native")
+            .ok_or("No per-user state directory")?;
+        let dir = project.data_local_dir();
+        (Some(dir.join("state-v1.json")), Some(acquire_lock(dir)?))
+    };
+    if import {
+        let path = path.as_deref().expect("import has a state path");
+        let mut state = State::load(path)?;
+        let (added, skipped) = state.import_manual(&bounded_read(Path::new(&args[1]))?)?;
+        state.save(path)?;
+        println!(
+            "Imported {added} manual account(s); skipped {skipped} collector or duplicate row(s)."
+        );
+        return Ok(());
+    }
+
+    let (mut state, message) = match path.as_deref().map(State::load).transpose() {
+        Ok(state) => (state.unwrap_or_default(), None),
+        Err(error) => (
+            State::default(),
+            Some(format!("State not changed; saving is disabled: {error}")),
+        ),
+    };
+    if smoke {
+        let mut a = Editor::new().account;
+        a.label = "Synthetic smoke account".into();
+        state.accounts.push(a);
+    }
+    let options = eframe::NativeOptions {
+        viewport: egui::ViewportBuilder::default()
+            .with_inner_size([850.0, 620.0])
+            .with_min_inner_size([380.0, 360.0]),
+        ..Default::default()
+    };
+    eframe::run_native(
+        "QuotaOps Native",
+        options,
+        Box::new(move |cc| {
+            cc.egui_ctx.set_visuals(if state.dark {
+                egui::Visuals::dark()
+            } else {
+                egui::Visuals::light()
+            });
+            Ok(Box::new(Desktop {
+                state,
+                path,
+                _lock: lock,
+                editor: None,
+                confirm_delete: None,
+                save_enabled: message.is_none() && !smoke,
+                message,
+                smoke_frames: smoke.then_some(4),
+            }))
+        }),
+    )?;
+    Ok(())
+}
+
+fn main() -> std::process::ExitCode {
+    if let Err(error) = run() {
+        eprintln!("QuotaOps Native: {error}");
+        return std::process::ExitCode::FAILURE;
+    }
+    std::process::ExitCode::SUCCESS
+}
