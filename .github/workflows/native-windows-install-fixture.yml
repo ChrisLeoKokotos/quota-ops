@@ -5,6 +5,7 @@ on:
     paths:
       - '.github/workflows/native-windows-install-fixture.yml'
       - 'desktop/native-rust/installer-fixture/**'
+      - 'desktop/native-rust/tooling/footprint.py'
       - 'desktop/native-rust/src/**'
   workflow_dispatch:
 

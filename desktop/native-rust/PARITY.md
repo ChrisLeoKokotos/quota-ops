@@ -17,7 +17,11 @@ only with a repeatable result against an identified commit and workload.
 The preview's synthetic GUI smoke only covers opening the Capacity, Token
 Analytics and Advisor views and exiting; it does not close the desktop UX or
 distribution gates. The staged payload comparison is a baseline without full
-feature parity, not a cutover result.
+feature parity, not a cutover result. The disposable Windows MSI fixture
+records logical bytes for the unsigned download, actual installed files, and
+a separate local profile at one and 200 synthetic accounts. Retained profile
+data after uninstall is shown separately. This does not measure Windows
+Installer registry/cache overhead, allocation on disk, memory, or CPU.
 
 ## Account end-to-end acceptance
 
