@@ -48,3 +48,7 @@ jobs:
           trap 'rm -rf "$state"' EXIT
           XDG_DATA_HOME="$state" LIBGL_ALWAYS_SOFTWARE=1 timeout 30s xvfb-run -a ./target/release/quotaops-native --smoke
           test -z "$(ls -A "$state")"
+      - name: Native Windows window smoke test (synthetic only)
+        if: runner.os == 'Windows'
+        run: |
+          python -c "import subprocess; subprocess.run(['target/release/quotaops-native.exe','--smoke'],check=True,timeout=45)"

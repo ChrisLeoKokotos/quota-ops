@@ -7,9 +7,11 @@ use quotaops_native::{
     Account, MAX_WINDOWS, Provider, State, Window, bounded_read, countdown, recommended, status,
 };
 use std::{
+    cell::Cell,
     error::Error,
     fs::{self, File, OpenOptions},
     path::{Path, PathBuf},
+    rc::Rc,
     time::Duration,
 };
 
@@ -83,7 +85,7 @@ struct Desktop {
     confirm_delete: Option<String>,
     message: Option<String>,
     save_enabled: bool,
-    smoke_frames: Option<u8>,
+    smoke: Option<(u8, Rc<Cell<bool>>)>,
     showing_tokens: bool,
     showing_advisor: bool,
     advisor_provider: Provider,
@@ -114,10 +116,11 @@ impl eframe::App for Desktop {
     fn update(&mut self, ctx: &egui::Context, _frame: &mut eframe::Frame) {
         self.tokens.poll();
         let now = Utc::now();
-        if let Some(frames) = &mut self.smoke_frames {
+        if let Some((frames, completed)) = &mut self.smoke {
             self.showing_tokens = *frames == 2;
             self.showing_advisor = *frames == 1;
             if *frames == 0 {
+                completed.set(true);
                 ctx.send_viewport_cmd(egui::ViewportCommand::Close);
             } else {
                 *frames -= 1;
@@ -196,7 +199,7 @@ impl eframe::App for Desktop {
             ui.separator();
             egui::ScrollArea::vertical().show(ui, |ui| {
                 if self.showing_tokens {
-                    self.tokens.show(ui, self.smoke_frames.is_none());
+                    self.tokens.show(ui, self.smoke.is_none());
                 } else if self.showing_advisor {
                     self.advisor(ui, now);
                 } else if self.editor.is_some() {
@@ -530,6 +533,8 @@ fn run() -> Result<(), Box<dyn Error>> {
             .with_min_inner_size([380.0, 360.0]),
         ..Default::default()
     };
+    let smoke_completed = smoke.then(|| Rc::new(Cell::new(false)));
+    let completion_for_window = smoke_completed.clone();
     eframe::run_native(
         "QuotaOps Native",
         options,
@@ -547,7 +552,7 @@ fn run() -> Result<(), Box<dyn Error>> {
                 confirm_delete: None,
                 save_enabled: message.is_none() && !smoke,
                 message,
-                smoke_frames: smoke.then_some(4),
+                smoke: completion_for_window.map(|completed| (4, completed)),
                 showing_tokens: false,
                 showing_advisor: false,
                 advisor_provider: Provider::Claude,
@@ -556,6 +561,12 @@ fn run() -> Result<(), Box<dyn Error>> {
             }))
         }),
     )?;
+    if let Some(completed) = smoke_completed {
+        if !completed.get() {
+            return Err("Smoke window closed before exercising all synthetic views".into());
+        }
+        println!("Native GUI smoke passed: Capacity, Token Analytics, Smart Advisor; clean exit.");
+    }
     Ok(())
 }
 
