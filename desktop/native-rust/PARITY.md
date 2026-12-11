@@ -18,3 +18,19 @@ The preview's synthetic GUI smoke only covers opening the Capacity, Token
 Analytics and Advisor views and exiting; it does not close the desktop UX or
 distribution gates. The staged payload comparison is a baseline without full
 feature parity, not a cutover result.
+
+## Account end-to-end acceptance
+
+Passing the simulated protocol is not evidence that a provider connection or
+login actually works. Use deliberately authorized, isolated test accounts only
+after the adapter has been reviewed and the route can be constrained before
+starting the provider process.
+
+| Scenario | Current coverage / remaining proof |
+| --- | --- |
+| Codex through a ChatGPT session | Synthetic session, one-time approval, first-party route checks, 5-hour/weekly attribution, account switch and invalid data covered. Still needs trusted process I/O, explicit UI and isolated live test with the official installed version. |
+| ChatGPT conversation/message quotas | Do not present Codex limits as ChatGPT conversation limits. Independently validate a supported read path or report these limits as unavailable. |
+| Signed out, API-key mode, workspace/policy changes | Synthetic rejection, no quota request when not approved and no backend fallback. Confirm real no-credential/no-side-effect behavior and respectful reauthorization in the UI when available. |
+| Claude and Google accounts | Manual quota state and synthetic core checks exist; provider-specific account binding, explicit consent and live collection remain open. |
+| Tokens, Advisor, tray and accessibility | Synthetic token and Advisor computations and GUI startup are covered. Real account attribution, incremental scans, OS process lifecycle, keyboard and screen-reader journeys still require end-to-end results. |
+| Windows install, upgrade, update and resources | The isolated unsigned MSI rehearsal is not a trusted release. Verify signed update, recovery, 1:1 functionality, RAM/CPU and install/data sizes before retiring Electron. |

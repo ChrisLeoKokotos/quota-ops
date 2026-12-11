@@ -27,6 +27,8 @@ A pure Rust projection validates synthetic replies for the official [Codex app-s
 
 The hosted Windows GUI smoke uses [Mesa llvmpipe](https://github.com/pal1000/mesa-dist-win/releases/tag/25.3.6) because its runner does not offer a usable hardware OpenGL context. It checks the hashes of the pinned archive and the only two extracted DLLs, then runs the unmodified executable from a temporary directory. The renderer is not installed system-wide or included in the MSI, payload benchmark, or release binary. A passing smoke verifies the synthetic window lifecycle on software OpenGL; it does not verify physical Windows GPU compatibility or prove low resource use.
 
+The synthetic Codex wire acceptance test drives the entire supported sequence (initialize, configuration and ChatGPT account checks, selected session, one-time confirmation, quota response, session recheck). It includes rejection of gateways, API-key mode, a declined action, a timeout and account changes. These are replayed replies, not a connection to a real Codex installation; Codex allowances from a ChatGPT session are not ChatGPT web-message limits. The live phase is disabled until executable provenance and first-party routing can be verified **before** startup, plus bounded OS process I/O, cancellation and graphical consent are tested.
+
 ## Existing data
 
 Native state lives in its own per-user directory. It never writes to the Electron app's data or replaces its installer. To copy manual accounts, explicitly save the existing `quotaops:accounts:v2` JSON array to a local file, close the native app, then run:

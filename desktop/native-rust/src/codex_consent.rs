@@ -174,6 +174,10 @@ fn recent(start: Instant, end: Instant) -> bool {
 }
 
 impl SessionObservation {
+    pub(crate) fn matches_owner(&self, user: &str, workspace: &str) -> bool {
+        self.identity.user_id == user && self.identity.workspace_id == workspace
+    }
+
     /// Call only from the explicit "read once" event for this displayed
     /// selection, never from timers, startup, selection changes, or retries.
     pub fn approve_once(self, now: Instant) -> Result<ReadOnce, ConsentError> {
