@@ -55,6 +55,11 @@ try {
   await page.goto(url, { waitUntil: "domcontentloaded", timeout: 45000 });
   await page.getByRole("button", { name: "Add account" }).first().click();
   const dialog = page.getByRole("dialog", { name: "Add account" });
+  await dialog.getByText(/This form tracks quota manually/).waitFor();
+  await dialog.getByText("How to connect a provider", { exact: true }).click();
+  await dialog.getByText(/collector:setup -- login \$id/).waitFor();
+  await dialog.getByText(/only in the provider browser window/).waitFor();
+  await dialog.getByText("How to connect a provider", { exact: true }).click();
   await dialog.getByLabel("Provider").selectOption("google");
   await dialog.getByLabel("Account label").fill("Google AI Pro E2E");
   await dialog.getByLabel("Antigravity model group").fill("Gemini Pro");

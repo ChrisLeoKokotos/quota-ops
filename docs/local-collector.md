@@ -88,6 +88,19 @@ A configured account is either `enabled` or `disabled`. Disabled accounts remain
 
 Connect Claude/OpenAI browser accounts one at a time. **Do not use `login` for Google**: follow the [Antigravity CLI hook setup](google-antigravity.md) instead.
 
+The dashboard **Add account** form tracks quotas manually; it never
+opens a login or sends an email. To connect OpenAI / Codex, run this from a
+repository checkout. Pick an unused ID (check with `npm run collector:setup -- list`)
+before adding, since reusing an existing ID edits that profile's configuration.
+
+```powershell
+npm run collector:setup -- add openai codex-new "Codex"
+npm run collector:setup -- login codex-new
+```
+
+Sign in and complete verification only in the provider's browser window.
+Do not put email, passwords or codes in the PowerShell commands.
+
 For Claude Dev 1:
 
 ```powershell

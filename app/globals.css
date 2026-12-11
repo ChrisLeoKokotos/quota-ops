@@ -1185,6 +1185,21 @@ select:focus {
   font-weight: 620;
 }
 
+.manual-account-note,
+.account-connection-help {
+  font-size: 0.8rem;
+  margin-block: 0 12px;
+}
+
+.account-connection-help summary {
+  cursor: pointer;
+}
+
+.account-connection-help pre {
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+
 .modal-card form {
   display: grid;
   gap: 18px;
