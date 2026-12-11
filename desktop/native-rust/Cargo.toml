@@ -20,3 +20,8 @@ opt-level = "z"
 lto = "fat"
 codegen-units = 1
 strip = true
+
+[[test]]
+name = "codex_pipe_fixture"
+path = "tests/codex_pipe_fixture.rs"
+harness = false

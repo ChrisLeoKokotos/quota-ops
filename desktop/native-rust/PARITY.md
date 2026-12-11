@@ -28,7 +28,7 @@ starting the provider process.
 
 | Scenario | Current coverage / remaining proof |
 | --- | --- |
-| Codex through a ChatGPT session | Synthetic session, one-time approval, first-party route checks, 5-hour/weekly attribution, account switch and invalid data covered. Still needs trusted process I/O, explicit UI and isolated live test with the official installed version. |
+| Codex through a ChatGPT session | Synthetic session, one-time approval, first-party route checks, 5-hour/weekly attribution, account switch and invalid data covered. The test binary also exercises bounded stdio with a fake child (oversize, partial frames, EOF, timeout, cancellation and reaping). Still needs trusted production I/O, explicit UI and isolated live testing with the official installed version. |
 | ChatGPT conversation/message quotas | Do not present Codex limits as ChatGPT conversation limits. Independently validate a supported read path or report these limits as unavailable. |
 | Signed out, API-key mode, workspace/policy changes | Synthetic rejection, no quota request when not approved and no backend fallback. Confirm real no-credential/no-side-effect behavior and respectful reauthorization in the UI when available. |
 | Claude and Google accounts | Manual quota state and synthetic core checks exist; provider-specific account binding, explicit consent and live collection remain open. |
