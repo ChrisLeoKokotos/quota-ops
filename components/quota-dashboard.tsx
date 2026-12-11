@@ -686,7 +686,7 @@ function AccountCard({
             />
           </label>
           <label>
-            Email
+            Local email (optional, not used to sign in)
             <input
               type="email"
               value={account.email ?? ""}
@@ -798,19 +798,43 @@ function AddAccountDialog({
       <div
         aria-labelledby="add-account-title"
         aria-modal="true"
+        aria-describedby="manual-account-note"
         className="modal-card"
         role="dialog"
         onMouseDown={(event) => event.stopPropagation()}
       >
         <div className="modal-heading">
           <div>
-            <span className="page-kicker">AI account</span>
+            <span className="page-kicker">Manual quota entry</span>
             <h2 id="add-account-title">Add account</h2>
           </div>
           <button className="icon-button" type="button" onClick={onClose} aria-label="Close">
             ×
           </button>
         </div>
+
+        <p id="manual-account-note" className="manual-account-note">
+          This form tracks quota manually. It does not sign in, send a verification email,
+          or connect to a provider.
+        </p>
+        <details className="account-connection-help">
+          <summary>How to connect a provider</summary>
+          <p>
+            For Codex or Claude, register and open an isolated provider profile using the
+            collector setup commands from the QuotaOps repository in PowerShell.
+            This example uses a fresh profile ID. The commands do not take any email or password.
+          </p>
+          <p>For OpenAI / Codex, for example:</p>
+          <pre>{[
+            '$id = "codex-" + [guid]::NewGuid().ToString("N").Substring(0,8)',
+            'npm run collector:setup -- add openai $id "Codex"',
+            "npm run collector:setup -- login $id",
+          ].join("\n")}</pre>
+          <p>
+            Enter your email and complete any verification only in the provider browser window.
+            For Google, use the Antigravity CLI connection documented in QuotaOps.
+          </p>
+        </details>
 
         <form onSubmit={submit}>
           <label>
