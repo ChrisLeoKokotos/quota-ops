@@ -19,6 +19,10 @@ The **Token Analytics** tab does not scan automatically. A button explicitly sta
 
 The **Smart Advisor** ranks manually confirmed, recent quota readings for a selected provider and task reserve. A due reset is a reason to refresh, not a promise of capacity. It explains exclusions and never infers a consumption forecast from manual or stale readings. Confirming a reading is explicit; editing only an account label does not refresh its reading time. Collector-backed trend history and recommendation retention remain separate parity work.
 
+## Codex quota connector groundwork
+
+A pure Rust projection validates synthetic replies for the official [Codex app-server quota read](https://github.com/openai/codex/blob/main/codex-rs/app-server-protocol/src/protocol/v2/account.rs). It requires a matching request and independently established account ID, selects only an explicitly identified Codex bucket, and rejects incomplete or expired windows. Backend permission/spend signals remain separate from percentages; missing signals stay unknown. This is intentionally not wired to the UI: it does not launch Codex, call the network, read credentials, or persist the response. A production transport still needs opt-in, a verified first-party provider and active session/workspace binding, and bounded trusted process lifecycle on Windows. The [app-server documentation](https://github.com/openai/codex/blob/main/codex-rs/app-server/README.md#provider-spend-in-account-usage-reads) notes that the default quota call can instead go to a configured gateway; do not launch the connector in an unverified configuration or let it fall back to another provider. Matching an account ID in response JSON is not a substitute for checking the route before sending the request.
+
 ## Existing data
 
 Native state lives in its own per-user directory. It never writes to the Electron app's data or replaces its installer. To copy manual accounts, explicitly save the existing `quotaops:accounts:v2` JSON array to a local file, close the native app, then run:
