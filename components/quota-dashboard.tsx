@@ -6,6 +6,7 @@ import {
   clampPercent,
   formatCountdown,
   getAccountStatus,
+  getActiveExhaustedWindows,
   getWindowState,
   providerLabel,
   type AccountStatus,
@@ -396,12 +397,6 @@ function formatResetTimestamp(iso: string | null): string {
   }).format(date);
 }
 
-function hasResetReached(resetAt: string | null, nowMs: number): boolean {
-  if (!resetAt) return false;
-  const resetMs = Date.parse(resetAt);
-  return Number.isFinite(resetMs) && resetMs <= nowMs;
-}
-
 function formatUpdatedAt(iso: string): string {
   const date = new Date(iso);
   if (Number.isNaN(date.getTime())) return "Unknown";
@@ -457,16 +452,16 @@ function QuotaRow({
       <div className="quota-row-main">
         <div className="quota-copy">
           <span className="quota-title">{title}</span>
-          <strong>{value}%</strong>
+          <strong>{state === "refresh_required" ? `Last reading: ${value}%` : `${value}%`}</strong>
         </div>
-        <UsageBar value={value} state={state} />
+        {state !== "refresh_required" ? <UsageBar value={value} state={state} /> : null}
       </div>
 
       <div className="reset-copy">
         <strong>{formatCountdown(quotaWindow.resetAt, nowMs)}</strong>
         <span>
-          {hasResetReached(quotaWindow.resetAt, nowMs)
-            ? "Update current usage"
+          {state === "refresh_required"
+            ? "Verify current usage"
             : formatResetTimestamp(quotaWindow.resetAt)}
         </span>
       </div>
@@ -1942,16 +1937,14 @@ export function QuotaDashboard() {
                     })
                     .slice(0, 2)
                     .map((account) => {
-                      const blocked = account.windows.find(
-                        (window) => clampPercent(window.usedPercent) >= 100,
-                      );
+                      const blocked = getActiveExhaustedWindows(account, nowMs);
                       return (
                         <div className="tip-item" key={`limited-${account.id}`}>
                           <strong>{account.label}</strong>
                           <span>
-                            {blocked
-                              ? `${blocked.label} quota is maxed. ${formatCountdown(blocked.resetAt, nowMs)} remaining.`
-                              : "One or more quota windows are at their limit."}
+                            {blocked.map((window) =>
+                              `${window.label} quota is maxed. ${formatCountdown(window.resetAt, nowMs)} remaining.`,
+                            ).join(" ")}
                           </span>
                         </div>
                       );

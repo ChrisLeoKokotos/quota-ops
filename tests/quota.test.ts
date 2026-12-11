@@ -3,6 +3,7 @@ import test from "node:test";
 
 import {
   getAccountStatus,
+  getActiveExhaustedWindows,
   getRecommendedAccount,
   getWindowState,
   recommendationScore,
@@ -93,14 +94,30 @@ test("recommendation prefers the account with the strongest remaining capacity",
   assert.equal(recommended?.id, "dev-2");
 });
 
-test("exhaustion remains primary after its reset timestamp passes", () => {
+test("100% is exhausted before reset and requires a fresh reading at and after reset", () => {
   const blocked = account("dev-weekly-stale", 0, 100);
   blocked.windows[0]!.resetAt = new Date(NOW + 60 * 60 * 1000).toISOString();
-  blocked.windows[1]!.resetAt = new Date(NOW - 60 * 1000).toISOString();
+  blocked.windows[1]!.resetAt = new Date(NOW).toISOString();
 
-  assert.equal(getWindowState(blocked.windows[1]!, NOW), "exhausted");
-  assert.equal(getAccountStatus(blocked, NOW), "limited");
+  assert.equal(getWindowState(blocked.windows[1]!, NOW - 1), "exhausted");
+  assert.equal(getAccountStatus(blocked, NOW - 1), "limited");
+  assert.equal(getWindowState(blocked.windows[1]!, NOW), "refresh_required");
+  assert.equal(getWindowState(blocked.windows[1]!, NOW + 1), "refresh_required");
+  assert.equal(getAccountStatus(blocked, NOW), "refresh_required");
   assert.equal(recommendationScore(blocked, NOW), Number.NEGATIVE_INFINITY);
+  assert.equal(blocked.windows[1]!.usedPercent, 100);
+});
+
+test("only currently exhausted windows are named as blockers", () => {
+  const blocked = account("dev-stale-weekly", 100, 100);
+  blocked.windows[0]!.resetAt = new Date(NOW + 60_000).toISOString();
+  blocked.windows[1]!.resetAt = new Date(NOW - 60_000).toISOString();
+  blocked.windows.reverse();
+
+  assert.equal(getAccountStatus(blocked, NOW), "limited");
+  assert.deepEqual(getActiveExhaustedWindows(blocked, NOW).map(({id}) => id), ["five-hour"]);
+  assert.deepEqual(getActiveExhaustedWindows(blocked, NOW + 60_000), []);
+  assert.equal(getAccountStatus(blocked, NOW + 60_000), "refresh_required");
 });
 
 test("stale reset remains refresh required when the quota is not exhausted", () => {
