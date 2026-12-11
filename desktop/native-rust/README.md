@@ -41,3 +41,13 @@ python tooling/footprint.py --binary target/release/quotaops-native.exe --instal
 ```
 
 The optional scopes are omitted when not passed, never reported as zero by assumption. Installer/download size, installed files, and application data (including caches) are different numbers; do not sum overlapping folders. Report executable and packaged size on the same platform and version, then app data immediately after a clean install and after the same representative workload. A future collector should reuse an existing supported system browser where feasible rather than bundling one, and its own profiles/caches must count toward local app data. Do not include source logs owned by other applications in the app-data figure. Measure disk use independently of RAM, CPU and startup latency.
+
+Measured on Linux x86-64, Rust 1.92.0, same preview source and features (stripped release executables):
+
+| Profile | Executable bytes |
+| --- | ---: |
+| `s`, thin LTO, default codegen units | 9,699,976 |
+| `z`, thin LTO, one codegen unit | 8,586,696 |
+| `z`, fat LTO, one codegen unit (selected) | 7,033,696 |
+
+The selected Linux executable is 27.5% smaller than the original. Each produced identical state when importing the same synthetic 190-account fixture (60,018 bytes of state JSON). This is not a GUI performance benchmark or a Windows installer measurement. Preview binary ceilings are 9 MiB on Linux and 12 MiB on Windows; revisit with measured results once the installer and feature parity land.

@@ -36,8 +36,9 @@ jobs:
       - name: Measure release executable and enforce preview budget
         run: |
           binary=target/release/quotaops-native
-          if [[ "$RUNNER_OS" == Windows ]]; then binary="$binary.exe"; fi
-          python tooling/footprint.py --binary "$binary" --max-binary-bytes 12582912
+          budget=9437184
+          if [[ "$RUNNER_OS" == Windows ]]; then binary="$binary.exe"; budget=12582912; fi
+          python tooling/footprint.py --binary "$binary" --max-binary-bytes "$budget"
       - name: Native Linux window smoke test (synthetic only)
         if: runner.os == 'Linux'
         run: |

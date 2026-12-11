@@ -16,6 +16,7 @@ tempfile = "3"
 uuid = { version = "1", features = ["v4"] }
 
 [profile.release]
-opt-level = "s"
-lto = "thin"
+opt-level = "z"
+lto = "fat"
+codegen-units = 1
 strip = true
