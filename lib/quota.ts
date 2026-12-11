@@ -48,12 +48,17 @@ export function getWindowState(
   const resetMs = Date.parse(window.resetAt);
   if (!Number.isFinite(resetMs)) return "unknown";
 
+  // A reached reset invalidates the old reading, even if it was at 100%.
+  if (resetMs <= nowMs) return "refresh_required";
   const usedPercent = clampPercent(window.usedPercent);
   if (usedPercent >= 100) return "exhausted";
-  if (resetMs <= nowMs) return "refresh_required";
   if (usedPercent >= 85) return "low";
 
   return "available";
+}
+
+export function getActiveExhaustedWindows(account: QuotaAccount, nowMs: number): QuotaWindow[] {
+  return account.windows.filter((window) => getWindowState(window, nowMs) === "exhausted");
 }
 
 function getAccountWindowState(

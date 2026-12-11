@@ -54,6 +54,34 @@ try {
   const url=await service("server/dashboard-server.ts",["--production"],/QuotaOps dashboard listening on (http:\/\/127\.0\.0\.1:\d+)/);
   try{browser=await chromium.launch({channel:"chrome",headless:true});}
   catch{browser=await chromium.launch({channel:"msedge",headless:true});}
+  // A stale 100% Weekly reading must not hide an active 5-hour limit.
+  // Weekly is deliberately first to catch the old raw-percent .find().
+  const resetPage=await browser.newPage({viewport:{width:1440,height:900}});
+  await resetPage.addInitScript(()=>{
+    const now=Date.now();
+    localStorage.setItem("quotaops:accounts:v2",JSON.stringify([{
+      id:"reset-overview-fixture",label:"Synthetic reset account",provider:"openai",
+      plan:"Synthetic",source:"manual",updatedAt:new Date(now).toISOString(),
+      windows:[
+        {id:"weekly",label:"Weekly",usedPercent:100,resetAt:new Date(now-60_000).toISOString()},
+        {id:"five-hour",label:"5-hour",usedPercent:100,resetAt:new Date(now+3_600_000).toISOString()},
+      ],
+    }]));
+  });
+  await resetPage.goto(url,{waitUntil:"domcontentloaded"});
+  const resetTip=resetPage.getByRole("region",{name:"Quota tips"})
+    .locator(".tip-item").filter({hasText:"Synthetic reset account"});
+  await resetTip.getByText(/5-hour quota is maxed/).waitFor({timeout:30000});
+  assert.doesNotMatch(await resetTip.innerText(),/Weekly quota is maxed/);
+  const resetCard=resetPage.locator(".account-card").filter({hasText:"Synthetic reset account"});
+  await resetCard.getByText("Account details",{exact:true}).click();
+  const weekly=resetCard.locator(".quota-row").filter({has:resetPage.getByText("Weekly",{exact:true})});
+  await weekly.getByText("Last reading: 100%",{exact:true}).waitFor();
+  await weekly.getByText("Verify current usage",{exact:true}).waitFor();
+  assert.equal(await weekly.getByRole("progressbar").count(),0);
+  await resetPage.close();
+  console.log("PASS stale Weekly reading and active 5-hour Overview blocker");
+
   const page=await browser.newPage({viewport:{width:1440,height:900},reducedMotion:"reduce"});
   await page.goto(url,{waitUntil:"domcontentloaded"});
   await page.locator(".token-hero strong").waitFor({timeout:30000});
