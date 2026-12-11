@@ -54,6 +54,7 @@ def run(argv=None):
     parser.add_argument("--binary", required=True, type=Path)
     parser.add_argument("--max-binary-bytes", type=int)
     parser.add_argument("--installer", type=Path)
+    parser.add_argument("--staged-dir", type=Path)
     parser.add_argument("--installed-dir", type=Path)
     parser.add_argument("--app-data-dir", type=Path)
     args = parser.parse_args(argv)
@@ -64,6 +65,8 @@ def run(argv=None):
         scopes = {"release_binary": {"bytes": file_size(args.binary), "files": 1}}
         if args.installer is not None:
             scopes["installer_download"] = {"bytes": file_size(args.installer), "files": 1}
+        if args.staged_dir is not None:
+            scopes["staged_application_payload"] = directory_size(args.staged_dir)
         if args.installed_dir is not None:
             scopes["installed_application"] = directory_size(args.installed_dir)
         if args.app_data_dir is not None:

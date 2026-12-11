@@ -1,0 +1,72 @@
+name: Native Windows payload baseline
+
+on:
+  pull_request:
+    paths:
+      - '.github/workflows/native-windows-payload.yml'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  package:
+    name: Compare staged Windows x64 payloads
+    runs-on: windows-2025
+    timeout-minutes: 20
+    steps:
+      - name: Check out the Rust preview
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Check out the exact Electron candidate from PR 56
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: 1f3e25d4523f9c17c7ebfff6df36d207b94e9a05
+          path: quotaops-electron-baseline
+          persist-credentials: false
+      - name: Build native Windows x64 preview
+        working-directory: desktop/native-rust
+        shell: pwsh
+        run: |
+          rustup toolchain install 1.92.0 --profile minimal --target x86_64-pc-windows-msvc
+          if ($LASTEXITCODE -ne 0) { throw 'Rust toolchain installation failed' }
+          cargo +1.92.0 build --release --locked --target x86_64-pc-windows-msvc
+          if ($LASTEXITCODE -ne 0) { throw 'Native build failed' }
+      - name: Measure staged Rust preview (no installer)
+        shell: pwsh
+        run: |
+          $stage = Join-Path $env:RUNNER_TEMP 'quotaops-native-payload'
+          New-Item -ItemType Directory -Path $stage | Out-Null
+          Copy-Item desktop/native-rust/target/x86_64-pc-windows-msvc/release/quotaops-native.exe $stage
+          Copy-Item LICENSE,NOTICE $stage
+          Write-Host "Native preview checkout:"
+          git rev-parse HEAD
+          python desktop/native-rust/tooling/footprint.py --binary (Join-Path $stage 'quotaops-native.exe') --staged-dir $stage --max-binary-bytes 12582912
+      - name: Set up Node for the Electron baseline only
+        uses: actions/setup-node@820762786026740c76f36085b0efc47a31fe5020 # v7.0.0
+        with:
+          node-version: "22.21.0"
+          package-manager-cache: false
+      - name: Build the existing unsigned Electron test package
+        working-directory: quotaops-electron-baseline
+        shell: pwsh
+        run: |
+          $expected = '1f3e25d4523f9c17c7ebfff6df36d207b94e9a05'
+          if ((git rev-parse HEAD) -ne $expected) { throw 'Wrong Electron baseline' }
+          npm ci --ignore-scripts --no-audit --no-fund
+          if ($LASTEXITCODE -ne 0) { throw 'Electron baseline npm ci failed' }
+          npm ci --prefix desktop/electron-ipc --ignore-scripts --no-audit --no-fund
+          if ($LASTEXITCODE -ne 0) { throw 'Electron runtime npm ci failed' }
+          npm run desktop:installer:win
+          if ($LASTEXITCODE -ne 0) { throw 'Unsigned test packaging failed' }
+      - name: Measure staged Electron payload and test installer separately
+        shell: pwsh
+        run: |
+          $release = 'quotaops-electron-baseline/release/windows'
+          $stage = Join-Path $release 'win-unpacked'
+          $installers = @(Get-ChildItem -LiteralPath $release -Filter 'QuotaOps-Setup-*-x64.exe' -File)
+          if ($installers.Count -ne 1) { throw 'Expected exactly one x64 test installer' }
+          if (-not (Test-Path -LiteralPath (Join-Path $stage 'resources/app.asar') -PathType Leaf)) { throw 'Missing packaged Electron application' }
+          Write-Host "Electron candidate checkout: 1f3e25d4523f9c17c7ebfff6df36d207b94e9a05"
+          python desktop/native-rust/tooling/footprint.py --binary (Join-Path $stage 'QuotaOps.exe') --staged-dir $stage --installer $installers[0].FullName

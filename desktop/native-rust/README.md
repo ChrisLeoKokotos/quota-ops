@@ -61,3 +61,17 @@ Measured on Linux x86-64, Rust 1.92.0, for the initial manual-capacity preview (
 | `z`, fat LTO, one codegen unit (selected) | 7,033,696 |
 
 The selected Linux executable is 27.5% smaller than the original. Each produced identical state when importing the same synthetic 190-account fixture (60,018 bytes of state JSON). This is not a GUI performance benchmark or a Windows installer measurement. Preview binary ceilings are 9 MiB on Linux and 12 MiB on Windows; revisit with measured results once the installer and feature parity land.
+
+### Windows payload baseline
+
+`Native Windows payload baseline` builds and measures both candidates on the
+same disposable Windows x64 runner. The Electron candidate is pinned to PR #56
+at `1f3e25d`: the normal **unsigned test** packaging command produces
+`win-unpacked` and an NSIS test installer. The native preview staging directory
+contains the release executable and the repository LICENSE and NOTICE only.
+Compare `staged_application_payload` to the same scope on the other build; the
+executable is already included, not added a second time. No app is run or
+installed, and the workflow does not upload binaries. The Electron test
+installer is measured separately; the preview has no installer, and does not
+yet include all the functionality of the Electron package. This is a staged
+payload baseline, not a feature-parity size claim or a CPU/RAM benchmark.

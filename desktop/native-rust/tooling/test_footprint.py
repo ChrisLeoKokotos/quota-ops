@@ -48,6 +48,19 @@ class FootprintTests(unittest.TestCase):
             "local_app_data": 3,
         })
 
+    def test_staged_payload_includes_exe_and_assets_not_the_installer(self):
+        stage = self.root / "stage"
+        stage.mkdir()
+        (stage / "app.exe").write_bytes(b"test")
+        (stage / "NOTICE").write_bytes(b"docs")
+        code, stdout, _ = self.invoke("--staged-dir", str(stage))
+        self.assertEqual(code, 0)
+        scopes = json.loads(stdout)
+        self.assertEqual(scopes["staged_application_payload"]["bytes"], 8)
+        self.assertEqual(scopes["staged_application_payload"]["files"], 2)
+        self.assertNotIn("installed_application", scopes)
+        self.assertNotIn("installer_download", scopes)
+
     def test_missing_explicit_path_is_not_reported_as_zero(self):
         self.assertEqual(self.invoke("--installed-dir", str(self.root / "missing"))[0], 2)
 
