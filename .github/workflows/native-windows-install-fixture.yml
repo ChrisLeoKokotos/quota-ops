@@ -1,0 +1,32 @@
+name: Native Windows installer fixture
+
+on:
+  pull_request:
+    paths:
+      - '.github/workflows/native-windows-install-fixture.yml'
+      - 'desktop/native-rust/installer-fixture/**'
+      - 'desktop/native-rust/src/**'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  fixture:
+    name: Unsigned Windows per-user install and upgrade fixture
+    runs-on: windows-2025
+    timeout-minutes: 18
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Build and rehearse the isolated MSI fixture
+        shell: pwsh
+        run: |
+          if ($env:RUNNER_ENVIRONMENT -ne 'github-hosted') { throw 'Disposable hosted runner required' }
+          $env:QUOTAOPS_CI_INSTALL_TEST_STATE = Join-Path $env:RUNNER_TEMP 'quotaops-native-msi-fixture/state'
+          rustup toolchain install 1.92.0 --profile minimal --target x86_64-pc-windows-msvc
+          if ($LASTEXITCODE -ne 0) { throw 'Rust toolchain installation failed' }
+          cargo +1.92.0 build --manifest-path desktop/native-rust/Cargo.toml --release --locked --target x86_64-pc-windows-msvc
+          if ($LASTEXITCODE -ne 0) { throw 'Installer fixture build failed' }
+          python desktop/native-rust/installer-fixture/rehearse.py desktop/native-rust/target/x86_64-pc-windows-msvc/release/quotaops-native.exe

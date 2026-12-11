@@ -1,0 +1,29 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<Wix xmlns="http://schemas.microsoft.com/wix/2006/wi">
+  <!-- CI fixture only. Never reuse these product IDs or paths for a release. -->
+  <Product Id="$(var.ProductId)" Name="QuotaOps Native Installer Fixture" Language="1033"
+           Version="$(var.PackageVersion)" Manufacturer="So Homely CI Fixture"
+           UpgradeCode="0C332FE7-7A09-4E39-A1B1-36DB04D39D19">
+    <Package InstallerVersion="500" Compressed="yes" InstallScope="perUser" InstallPrivileges="limited"/>
+    <MajorUpgrade Schedule="afterInstallInitialize" DowngradeErrorMessage="A newer fixture is installed."/>
+    <MediaTemplate EmbedCab="yes" CompressionLevel="high"/>
+    <Directory Id="TARGETDIR" Name="SourceDir">
+      <Directory Id="LocalAppDataFolder">
+        <Directory Id="INSTALLFOLDER" Name="QuotaOpsNativeInstallerFixture">
+          <Component Id="FixturePayload" Guid="06549F38-C6CB-44D1-AFF3-8E1B33A5FA79" Win64="yes">
+            <File Id="App" Name="quotaops-native.exe" Source="$(var.AppFile)"/>
+            <File Id="VersionMarker" Name="fixture-version.txt" Source="$(var.MarkerFile)"/>
+            <File Id="ProjectLicense" Name="LICENSE" Source="$(var.LicenseFile)"/>
+            <File Id="ProjectNotice" Name="NOTICE" Source="$(var.NoticeFile)"/>
+            <RegistryValue Root="HKCU" Key="Software\SoHomelyCI\QuotaOpsNativeInstallerFixture"
+                           Name="Installed" Type="integer" Value="1" KeyPath="yes"/>
+            <RemoveFolder Id="RemoveFixtureFolder" On="uninstall"/>
+          </Component>
+        </Directory>
+      </Directory>
+    </Directory>
+    <Feature Id="Fixture" Title="QuotaOps Native Installer Fixture" Level="1">
+      <ComponentRef Id="FixturePayload"/>
+    </Feature>
+  </Product>
+</Wix>

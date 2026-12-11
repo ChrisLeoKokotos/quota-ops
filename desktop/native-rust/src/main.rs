@@ -499,10 +499,20 @@ fn run() -> Result<(), Box<dyn Error>> {
     let (path, lock) = if smoke {
         (None, None)
     } else {
-        let project = directories::ProjectDirs::from("gr", "So Homely", "QuotaOps Native")
-            .ok_or("No per-user state directory")?;
-        let dir = project.data_local_dir();
-        (Some(dir.join("state-v1.json")), Some(acquire_lock(dir)?))
+        // The installer fixture binary is compiled separately in disposable CI.
+        // Its absolute state root is baked in, never accepted at runtime.
+        let dir = if let Some(fixture_dir) = option_env!("QUOTAOPS_CI_INSTALL_TEST_STATE") {
+            if !import || !Path::new(fixture_dir).is_absolute() {
+                return Err("Installer fixture supports only synthetic import or smoke".into());
+            }
+            PathBuf::from(fixture_dir)
+        } else {
+            directories::ProjectDirs::from("gr", "So Homely", "QuotaOps Native")
+                .ok_or("No per-user state directory")?
+                .data_local_dir()
+                .to_owned()
+        };
+        (Some(dir.join("state-v1.json")), Some(acquire_lock(&dir)?))
     };
     if import {
         let path = path.as_deref().expect("import has a state path");

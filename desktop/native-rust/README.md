@@ -75,3 +75,15 @@ installed, and the workflow does not upload binaries. The Electron test
 installer is measured separately; the preview has no installer, and does not
 yet include all the functionality of the Electron package. This is a staged
 payload baseline, not a feature-parity size claim or a CPU/RAM benchmark.
+
+### Windows installer fixture
+
+The disposable `Native Windows installer fixture` job uses the runner's WiX 3
+toolset to rehearse a separately named, unsigned per-user MSI. Its binary only
+supports synthetic CLI import and smoke, with a compile-time temporary state
+path. Two MSI versions use the same test app build and different package
+identities; this tests Windows Installer replacement and state retention, not
+migration between app schemas. It checks bad-import protection, downgrade
+refusal, and precise uninstall. Nothing is signed, uploaded or distributable.
+The graphical Windows smoke is a separate requirement; this fixture needs no
+graphics driver.
