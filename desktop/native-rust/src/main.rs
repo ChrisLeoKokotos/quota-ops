@@ -113,6 +113,7 @@ impl Desktop {
 impl eframe::App for Desktop {
     fn update(&mut self, ctx: &egui::Context, _frame: &mut eframe::Frame) {
         self.tokens.poll();
+        let now = Utc::now();
         if let Some(frames) = &mut self.smoke_frames {
             self.showing_tokens = *frames == 2;
             self.showing_advisor = *frames == 1;
@@ -123,20 +124,12 @@ impl eframe::App for Desktop {
                 ctx.request_repaint_after(Duration::from_millis(100));
             }
         } else if !self.showing_tokens
+            && !self.showing_advisor
             && self.editor.is_none()
-            && self.state.accounts.iter().any(|a| {
-                a.windows.iter().any(|w| {
-                    w.reset_at
-                        .as_deref()
-                        .and_then(quotaops_native::reset_time)
-                        .is_some_and(|t| t > Utc::now())
-                })
-            })
+            && let Some(delay) = quotaops_native::next_countdown_update(&self.state.accounts, now)
         {
-            // No background loop polling providers; repaint only to keep visible countdowns fresh.
-            ctx.request_repaint_after(Duration::from_secs(10));
+            ctx.request_repaint_after(delay);
         }
-        let now = Utc::now();
         egui::CentralPanel::default().show(ctx, |ui| {
             ui.horizontal_wrapped(|ui| {
                 ui.heading("QuotaOps");

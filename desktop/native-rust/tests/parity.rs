@@ -125,3 +125,23 @@ fn invalid_import_is_transactional_and_corrupt_state_does_not_load() {
     std::fs::write(&path, br#"{"version":2,"accounts":[],"dark":true}"#).unwrap();
     assert!(State::load(&path).is_err());
 }
+
+#[test]
+fn countdown_redraws_only_at_a_visible_minute_boundary_or_reset() {
+    use quotaops_native::next_countdown_update;
+    use std::time::Duration;
+    let mut row = account("x", 10.0, 20.0);
+    row.windows[0].reset_at = Some("2027-01-02T12:01:07Z".into());
+    row.windows[1].reset_at = Some("2027-01-02T12:00:02Z".into());
+    assert_eq!(
+        next_countdown_update(&[row.clone()], now()),
+        Some(Duration::from_millis(2002))
+    );
+    row.windows[1].reset_at = Some(NOW.into());
+    assert_eq!(
+        next_countdown_update(&[row.clone()], now()),
+        Some(Duration::from_millis(7002))
+    );
+    row.windows[0].reset_at = None;
+    assert_eq!(next_countdown_update(&[row], now()), None);
+}

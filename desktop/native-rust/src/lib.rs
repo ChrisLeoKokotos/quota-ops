@@ -178,6 +178,28 @@ pub fn countdown(reset: Option<&str>, now: DateTime<Utc>) -> String {
     }
 }
 
+/// After this delay the minute-rounded text or reset state can first change.
+/// Expired and unknown resets do not schedule any further redraws.
+pub fn next_countdown_update(
+    accounts: &[Account],
+    now: DateTime<Utc>,
+) -> Option<std::time::Duration> {
+    accounts
+        .iter()
+        .flat_map(|account| &account.windows)
+        .filter_map(|window| reset_time(window.reset_at.as_deref()?))
+        .filter_map(|reset| {
+            let micros = (reset - now).num_microseconds()?;
+            if micros <= 0 {
+                return None;
+            }
+            let until_boundary = ((micros - 1) % 60_000_000 + 1) as u64;
+            // Do not repeatedly wake early due to timer granularity.
+            Some(std::time::Duration::from_micros(until_boundary + 2_000))
+        })
+        .min()
+}
+
 fn invalid(message: &'static str) -> io::Error {
     io::Error::new(io::ErrorKind::InvalidData, message)
 }
