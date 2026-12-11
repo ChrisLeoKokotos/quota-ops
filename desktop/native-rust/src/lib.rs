@@ -355,3 +355,5 @@ pub mod tokens;
 pub mod advisor;
 
 pub mod codex_quota;
+
+pub mod codex_consent;
