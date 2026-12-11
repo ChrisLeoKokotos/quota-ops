@@ -29,3 +29,15 @@ The import is all-or-nothing for accepted rows. It skips collector-backed and du
 - `cargo run --locked -- --smoke` opens a native window using only a synthetic account, paints frames, and exits without loading or writing user state. Run on a graphical desktop (or Linux under Xvfb with software GL). This is a startup check, not an interactive or Windows packaging test.
 - Before a desktop cutover, match the shipping Electron candidate on the same Windows machine: same synthetic accounts, monitor size, theme, release build and sampling interval. Compare cold-start-to-visible, idle process-tree working set/private memory and interval CPU (empty and populated), plus the interactive and collector-active workloads when they exist on both builds. Include child processes and the collector/browser workload. Do not equate binary size or inactive features with an improvement at parity.
 - Remaining parity: native consent and isolated provider collection, local Token Analytics, full Smart Advisor and account workflows, notifications, tray/lifecycle, accessibility and display/locale parity, migration of supported preferences, and the signed Windows installer/update path. Validate real Windows install, upgrade, quit and uninstall before replacement. The Rust port does not authorize public distribution, old-app removal, or automatic updates.
+
+## Disk footprint
+
+CI builds a stripped release binary on Windows and Linux and records its logical file size. The binary budget is a regression guard for the **preview**, not a claim about a future full install. Do not satisfy the budget by dropping accessibility, locale coverage or product functionality.
+
+Measure all four scopes separately when packaging exists:
+
+```powershell
+python tooling/footprint.py --binary target/release/quotaops-native.exe --installer path/to/setup.exe --installed-dir path/to/installed-app --app-data-dir path/to/native-app-data
+```
+
+The optional scopes are omitted when not passed, never reported as zero by assumption. Installer/download size, installed files, and application data (including caches) are different numbers; do not sum overlapping folders. Report executable and packaged size on the same platform and version, then app data immediately after a clean install and after the same representative workload. A future collector should reuse an existing supported system browser where feasible rather than bundling one, and its own profiles/caches must count toward local app data. Do not include source logs owned by other applications in the app-data figure. Measure disk use independently of RAM, CPU and startup latency.
