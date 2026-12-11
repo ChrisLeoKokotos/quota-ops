@@ -235,10 +235,10 @@ impl PendingRead {
         current: ConnectionStamp,
         now: Instant,
     ) -> Result<CodexQuota, ConsentError> {
-        if !recent(self.approval.approved, now)
-            || !(self.checked.received <= quota.received
-                && quota.received <= after.received
-                && after.received <= now)
+        if !(recent(self.approval.approved, now)
+            && self.checked.received <= quota.received
+            && quota.received <= after.received
+            && after.received <= now)
         {
             return Err(ConsentError::Expired);
         }
