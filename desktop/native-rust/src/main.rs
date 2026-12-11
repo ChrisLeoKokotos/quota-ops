@@ -1,5 +1,8 @@
+mod token_panel;
+
 use chrono::{SecondsFormat, Utc};
 use eframe::egui;
+use quotaops_native::advisor::{Task, advise};
 use quotaops_native::{
     Account, MAX_WINDOWS, Provider, State, Window, bounded_read, countdown, recommended, status,
 };
@@ -13,6 +16,7 @@ use std::{
 struct Editor {
     account: Account,
     resets: Vec<String>,
+    confirmed_reading: bool,
 }
 
 impl Editor {
@@ -36,12 +40,14 @@ impl Editor {
                 updated_at: timestamp(),
             },
             resets: vec![String::new(); 2],
+            confirmed_reading: false,
         }
     }
 
     fn from_account(account: &Account) -> Self {
         Self {
             account: account.clone(),
+            confirmed_reading: false,
             resets: account
                 .windows
                 .iter()
@@ -54,10 +60,12 @@ impl Editor {
         let mut a = self.account.clone();
         a.label = a.label.trim().into();
         a.plan = a.plan.trim().into();
-        a.updated_at = timestamp();
         for (window, reset) in a.windows.iter_mut().zip(&self.resets) {
             let reset = reset.trim();
             window.reset_at = (!reset.is_empty()).then(|| reset.into());
+        }
+        if self.confirmed_reading {
+            a.updated_at = timestamp();
         }
         a
     }
@@ -76,6 +84,11 @@ struct Desktop {
     message: Option<String>,
     save_enabled: bool,
     smoke_frames: Option<u8>,
+    showing_tokens: bool,
+    showing_advisor: bool,
+    advisor_provider: Provider,
+    advisor_task: Task,
+    tokens: token_panel::TokenPanel,
 }
 
 impl Desktop {
@@ -99,18 +112,26 @@ impl Desktop {
 
 impl eframe::App for Desktop {
     fn update(&mut self, ctx: &egui::Context, _frame: &mut eframe::Frame) {
+        self.tokens.poll();
         if let Some(frames) = &mut self.smoke_frames {
+            self.showing_tokens = *frames == 2;
+            self.showing_advisor = *frames == 1;
             if *frames == 0 {
                 ctx.send_viewport_cmd(egui::ViewportCommand::Close);
             } else {
                 *frames -= 1;
                 ctx.request_repaint_after(Duration::from_millis(100));
             }
-        } else if self
-            .state
-            .accounts
-            .iter()
-            .any(|a| a.windows.iter().any(|w| w.reset_at.is_some()))
+        } else if !self.showing_tokens
+            && self.editor.is_none()
+            && self.state.accounts.iter().any(|a| {
+                a.windows.iter().any(|w| {
+                    w.reset_at
+                        .as_deref()
+                        .and_then(quotaops_native::reset_time)
+                        .is_some_and(|t| t > Utc::now())
+                })
+            })
         {
             // No background loop polling providers; repaint only to keep visible countdowns fresh.
             ctx.request_repaint_after(Duration::from_secs(10));
@@ -120,8 +141,34 @@ impl eframe::App for Desktop {
             ui.horizontal_wrapped(|ui| {
                 ui.heading("QuotaOps");
                 ui.label("Native preview");
+                if self.editor.is_none() {
+                    if ui
+                        .selectable_label(!self.showing_tokens && !self.showing_advisor, "Capacity")
+                        .clicked()
+                    {
+                        self.showing_tokens = false;
+                        self.showing_advisor = false;
+                    }
+                    if ui
+                        .selectable_label(self.showing_tokens, "Token Analytics")
+                        .clicked()
+                    {
+                        self.showing_tokens = true;
+                        self.showing_advisor = false;
+                    }
+                    if ui
+                        .selectable_label(self.showing_advisor, "Smart Advisor")
+                        .clicked()
+                    {
+                        self.showing_tokens = false;
+                        self.showing_advisor = true;
+                    }
+                }
                 if ui
-                    .add_enabled(self.save_enabled, egui::Button::new("Add account"))
+                    .add_enabled(
+                        self.save_enabled && !self.showing_tokens && !self.showing_advisor,
+                        egui::Button::new("Add account"),
+                    )
                     .clicked()
                 {
                     self.editor = Some(Editor::new());
@@ -155,7 +202,11 @@ impl eframe::App for Desktop {
             }
             ui.separator();
             egui::ScrollArea::vertical().show(ui, |ui| {
-                if self.editor.is_some() {
+                if self.showing_tokens {
+                    self.tokens.show(ui, self.smoke_frames.is_none());
+                } else if self.showing_advisor {
+                    self.advisor(ui, now);
+                } else if self.editor.is_some() {
                     self.edit(ui);
                 } else {
                     if let Some(a) = recommended(&self.state.accounts, now) {
@@ -240,6 +291,69 @@ impl eframe::App for Desktop {
 }
 
 impl Desktop {
+    fn advisor(&mut self, ui: &mut egui::Ui, now: chrono::DateTime<Utc>) {
+        ui.heading("Smart Advisor");
+        ui.label(
+            "Based on manually confirmed quota readings. Does not forecast future consumption.",
+        );
+        ui.horizontal_wrapped(|ui| {
+            egui::ComboBox::from_label("Advisor provider")
+                .selected_text(self.advisor_provider.label())
+                .show_ui(ui, |ui| {
+                    for p in [Provider::Claude, Provider::OpenAi, Provider::Google] {
+                        ui.selectable_value(&mut self.advisor_provider, p, p.label());
+                    }
+                });
+            egui::ComboBox::from_label("Task")
+                .selected_text(self.advisor_task.label())
+                .show_ui(ui, |ui| {
+                    for t in [Task::Quick, Task::Coding, Task::Heavy] {
+                        ui.selectable_value(&mut self.advisor_task, t, t.label());
+                    }
+                });
+        });
+        let advice = advise(
+            &self.state.accounts,
+            self.advisor_provider,
+            self.advisor_task,
+            now,
+        );
+        if let Some(a) = advice.recommended {
+            ui.strong(format!("Recommended: {}", a.label));
+        } else {
+            ui.strong("No verified fit for this task.");
+        }
+        ui.label(format!(
+            "Required reserve in every quota window: {}%",
+            self.advisor_task.reserve()
+        ));
+        if let Some((a, reset)) = advice.upcoming_reset {
+            ui.label(format!(
+                "{}: next useful reset at {} (refresh after reset)",
+                a.label,
+                reset.with_timezone(&chrono::Local).format("%H:%M %Z")
+            ));
+        }
+        for c in advice.candidates {
+            ui.label(format!(
+                "{} · {:.1}% minimum headroom · {}",
+                c.account.label,
+                c.headroom,
+                if c.fit {
+                    "Fits reserve"
+                } else {
+                    "Below reserve"
+                }
+            ));
+        }
+        for (a, why) in advice.excluded {
+            ui.label(format!("{} · {}", a.label, why.label()));
+        }
+        if !self.state.accounts.is_empty() {
+            ui.ctx().request_repaint_after(Duration::from_secs(30));
+        }
+    }
+
     fn edit(&mut self, ui: &mut egui::Ui) {
         let editor = self.editor.as_mut().expect("editor open");
         ui.heading("Manual account");
@@ -315,6 +429,10 @@ impl Desktop {
             });
             editor.resets.push(String::new());
         }
+        ui.checkbox(
+            &mut editor.confirmed_reading,
+            "I verified these quota readings now",
+        );
         let (mut save, mut cancel) = (false, false);
         ui.horizontal(|ui| {
             save = ui.button("Save account").clicked();
@@ -327,9 +445,30 @@ impl Desktop {
             let account = editor.snapshot();
             let mut next = self.state.clone();
             if let Some(row) = next.accounts.iter_mut().find(|a| a.id == account.id) {
+                let readings_changed = row.provider != account.provider
+                    || row.plan != account.plan
+                    || row.windows.len() != account.windows.len()
+                    || row.windows.iter().zip(&account.windows).any(|(old, new)| {
+                        old.id != new.id
+                            || old.used_percent != new.used_percent
+                            || old.reset_at != new.reset_at
+                    });
+                if readings_changed && !editor.confirmed_reading {
+                    self.message =
+                        Some("Confirm these quota readings before saving changes.".into());
+                    return;
+                }
                 *row = account;
-            } else {
+            } else if editor.confirmed_reading
+                || account
+                    .windows
+                    .iter()
+                    .all(|w| w.used_percent == 0.0 && w.reset_at.is_none())
+            {
                 next.accounts.push(account);
+            } else {
+                self.message = Some("Confirm these quota readings before saving changes.".into());
+                return;
             }
             if self.commit(next) {
                 self.editor = None;
@@ -416,6 +555,11 @@ fn run() -> Result<(), Box<dyn Error>> {
                 save_enabled: message.is_none() && !smoke,
                 message,
                 smoke_frames: smoke.then_some(4),
+                showing_tokens: false,
+                showing_advisor: false,
+                advisor_provider: Provider::Claude,
+                advisor_task: Task::default(),
+                tokens: token_panel::TokenPanel::default(),
             }))
         }),
     )?;

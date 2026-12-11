@@ -11,7 +11,13 @@ cargo +1.92.0 test --locked --manifest-path desktop/native-rust/Cargo.toml
 cargo +1.92.0 run --release --locked --manifest-path desktop/native-rust/Cargo.toml
 ```
 
-The preview covers manual Claude, OpenAI and Google quota accounts, quota windows, reset countdowns, the manual capacity recommendation, themes and local state. Press **Add account** to start. Reset input accepts an explicit timezone offset, for example `2027-01-03T18:00:00+02:00`. It does not poll provider services or open browser profiles.
+The preview covers manual Claude, OpenAI and Google quota accounts, quota windows, reset countdowns, the manual capacity recommendation, local Token Analytics, the manual Smart Advisor, themes and local state. Press **Add account** to start. Reset input accepts an explicit timezone offset, for example `2027-01-03T18:00:00+02:00`. It does not poll provider services or open browser profiles.
+
+## Local Token Analytics and manual Smart Advisor
+
+The **Token Analytics** tab does not scan automatically. A button explicitly starts a one-shot background read of either Claude Code's standard project JSONL logs or Codex's standard active and archived JSONL logs. The source files can contain prompts and responses; the preview keeps only the aggregate view (all time, today, 7 days, 30 days), with nothing persisted or transmitted. Canceling clears the current results; size, time and file-count limits or unreadable records are shown as partial. Claude duplicates are consolidated per message. Codex suppresses cumulative duplicates, archived copies and known fork replays; cached input is not added again. Per-account attribution, nonstandard log roots and incremental/cached scans are out of scope for this first port.
+
+The **Smart Advisor** ranks manually confirmed, recent quota readings for a selected provider and task reserve. A due reset is a reason to refresh, not a promise of capacity. It explains exclusions and never infers a consumption forecast from manual or stale readings. Confirming a reading is explicit; editing only an account label does not refresh its reading time. Collector-backed trend history and recommendation retention remain separate parity work.
 
 ## Existing data
 
@@ -26,9 +32,9 @@ The import is all-or-nothing for accepted rows. It skips collector-backed and du
 ## Verification and release gates
 
 - `cargo fmt --check`, `cargo test --locked` and `cargo clippy --locked --all-targets -- -D warnings` from this directory.
-- `cargo run --locked -- --smoke` opens a native window using only a synthetic account, paints frames, and exits without loading or writing user state. Run on a graphical desktop (or Linux under Xvfb with software GL). This is a startup check, not an interactive or Windows packaging test.
+- `cargo run --locked -- --smoke` opens a native window using only a synthetic account, paints capacity, analytics and advisor views, and exits without loading or writing user state. Run on a graphical desktop (or Linux under Xvfb with software GL). This is a startup check, not an interactive or Windows packaging test.
 - Before a desktop cutover, match the shipping Electron candidate on the same Windows machine: same synthetic accounts, monitor size, theme, release build and sampling interval. Compare cold-start-to-visible, idle process-tree working set/private memory and interval CPU (empty and populated), plus the interactive and collector-active workloads when they exist on both builds. Include child processes and the collector/browser workload. Do not equate binary size or inactive features with an improvement at parity.
-- Remaining parity: native consent and isolated provider collection, local Token Analytics, full Smart Advisor and account workflows, notifications, tray/lifecycle, accessibility and display/locale parity, migration of supported preferences, and the signed Windows installer/update path. Validate real Windows install, upgrade, quit and uninstall before replacement. The Rust port does not authorize public distribution, old-app removal, or automatic updates.
+- Remaining parity: durable consent and isolated provider collection, full Token Analytics account attribution and incremental scanning, collector-backed Smart Advisor and account workflows, notifications, tray/lifecycle, accessibility and display/locale parity, migration of supported preferences, and the signed Windows installer/update path. Validate real Windows install, upgrade, quit and uninstall before replacement. The Rust port does not authorize public distribution, old-app removal, or automatic updates.
 
 ## Disk footprint
 
@@ -42,7 +48,7 @@ python tooling/footprint.py --binary target/release/quotaops-native.exe --instal
 
 The optional scopes are omitted when not passed, never reported as zero by assumption. Installer/download size, installed files, and application data (including caches) are different numbers; do not sum overlapping folders. Report executable and packaged size on the same platform and version, then app data immediately after a clean install and after the same representative workload. A future collector should reuse an existing supported system browser where feasible rather than bundling one, and its own profiles/caches must count toward local app data. Do not include source logs owned by other applications in the app-data figure. Measure disk use independently of RAM, CPU and startup latency.
 
-Measured on Linux x86-64, Rust 1.92.0, same preview source and features (stripped release executables):
+Measured on Linux x86-64, Rust 1.92.0, for the initial manual-capacity preview (same source and features across the three stripped release executables):
 
 | Profile | Executable bytes |
 | --- | ---: |
