@@ -14,6 +14,13 @@ struct ScanJob {
     source: Source,
     cancel: Arc<AtomicBool>,
     result: mpsc::Receiver<Option<Snapshot>>,
+    worker: thread::JoinHandle<()>,
+}
+
+impl ScanJob {
+    fn request_cancel(&self) {
+        self.cancel.store(true, Ordering::Relaxed);
+    }
 }
 
 #[derive(Default)]
@@ -36,28 +43,28 @@ impl TokenPanel {
         self.displayed = [None, None];
         self.error = None;
         if let Some(job) = &self.job {
-            job.cancel.store(true, Ordering::Relaxed);
+            job.request_cancel();
         }
     }
 
     pub fn poll(&mut self) {
-        let Some(job) = &self.job else {
+        // Never block the UI for filesystem work. Do not start a successor
+        // until the prior worker has actually finished, even after Clear.
+        if !self
+            .job
+            .as_ref()
+            .is_some_and(|job| job.worker.is_finished())
+        {
             return;
-        };
-        match job.result.try_recv() {
-            Ok(snapshot) => {
-                if !job.cancel.load(Ordering::Relaxed) {
-                    self.displayed[Self::index(job.source)] = snapshot;
-                }
-                self.job = None;
-            }
-            Err(mpsc::TryRecvError::Disconnected) => {
-                if !job.cancel.load(Ordering::Relaxed) {
-                    self.error = Some("The scan stopped before returning a result.");
-                }
-                self.job = None;
-            }
-            Err(mpsc::TryRecvError::Empty) => (),
+        }
+        let job = self.job.take().expect("finished job");
+        let exited = job.worker.join().is_ok();
+        if job.cancel.load(Ordering::Relaxed) {
+            return;
+        }
+        match (exited, job.result.try_recv()) {
+            (true, Ok(snapshot)) => self.displayed[Self::index(job.source)] = snapshot,
+            _ => self.error = Some("The scan stopped before returning a result."),
         }
     }
 
@@ -66,6 +73,19 @@ impl TokenPanel {
             self.error = Some("The user home directory is unavailable.");
             return;
         };
+        self.start_with(source, ctx, move |flag| scan(&home, source, flag));
+    }
+
+    fn start_with(
+        &mut self,
+        source: Source,
+        ctx: egui::Context,
+        work: impl FnOnce(&AtomicBool) -> Option<Snapshot> + Send + 'static,
+    ) {
+        // Also guard the entry point when two UI events arrive in one frame.
+        if self.job.is_some() {
+            return;
+        }
         self.displayed[Self::index(source)] = None;
         self.error = None;
         let cancel = Arc::new(AtomicBool::new(false));
@@ -74,17 +94,19 @@ impl TokenPanel {
         let spawn = thread::Builder::new()
             .name("quotaops-token-scan".into())
             .spawn(move || {
-                let _ = sender.send(scan(&home, source, &flag));
+                let _ = sender.try_send(work(&flag));
                 ctx.request_repaint();
             });
-        if spawn.is_ok() {
-            self.job = Some(ScanJob {
-                source,
-                cancel,
-                result,
-            });
-        } else {
-            self.error = Some("The background scan could not start.");
+        match spawn {
+            Ok(worker) => {
+                self.job = Some(ScanJob {
+                    source,
+                    cancel,
+                    result,
+                    worker,
+                })
+            }
+            Err(_) => self.error = Some("The background scan could not start."),
         }
     }
 
@@ -174,6 +196,80 @@ impl TokenPanel {
 
 impl Drop for TokenPanel {
     fn drop(&mut self) {
-        self.clear();
+        if let Some(job) = self.job.take() {
+            job.request_cancel();
+            // The scanner is an in-process read-only thread. Close must not
+            // stall if a filesystem read is blocked. Rust process exit ends
+            // any still-running thread here; no subprocess is launched.
+            if job.worker.is_finished() {
+                let _ = job.worker.join();
+            }
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::time::{Duration, Instant};
+
+    const WAIT: Duration = Duration::from_secs(5);
+
+    fn finish(panel: &mut TokenPanel) {
+        let by = Instant::now() + WAIT;
+        while panel.job.is_some() {
+            assert!(Instant::now() < by, "synthetic scan did not finish");
+            panel.poll();
+            thread::sleep(Duration::from_millis(1));
+        }
+    }
+
+    #[test]
+    fn only_a_finished_uncanceled_scan_can_publish() {
+        let mut panel = TokenPanel::default();
+        let ctx = egui::Context::default();
+        let (started, waiting) = mpsc::channel();
+        let (release, resume) = mpsc::channel();
+        panel.start_with(Source::Codex, ctx.clone(), move |flag| {
+            started.send(()).unwrap();
+            resume.recv_timeout(WAIT).unwrap();
+            assert!(flag.load(Ordering::Relaxed));
+            Some(Snapshot::default())
+        });
+        waiting.recv_timeout(WAIT).unwrap();
+        panel.clear();
+        panel.start_with(Source::Claude, ctx.clone(), |_| {
+            panic!("second scan started during stop")
+        });
+        assert!(panel.job.as_ref().unwrap().source == Source::Codex);
+        release.send(()).unwrap();
+        finish(&mut panel);
+        assert!(panel.displayed.iter().all(Option::is_none));
+        assert!(panel.error.is_none());
+        panel.start_with(Source::Claude, ctx, |_| Some(Snapshot::default()));
+        finish(&mut panel);
+        assert!(panel.displayed[0].is_some());
+        assert!(panel.displayed[1].is_none());
+    }
+
+    #[test]
+    fn dropping_the_panel_signals_cancellation_without_waiting_for_io() {
+        let mut panel = TokenPanel::default();
+        let (started, waiting) = mpsc::channel();
+        let (release, resume) = mpsc::channel();
+        let (stopped, done) = mpsc::channel();
+        panel.start_with(Source::Codex, egui::Context::default(), move |flag| {
+            started.send(()).unwrap();
+            // The simulated read does not finish until Drop has returned.
+            let did_unblock = resume.recv_timeout(WAIT).is_ok();
+            stopped
+                .send((did_unblock, flag.load(Ordering::Relaxed)))
+                .unwrap();
+            None
+        });
+        waiting.recv_timeout(WAIT).unwrap();
+        drop(panel);
+        release.send(()).unwrap();
+        assert_eq!(done.recv_timeout(WAIT).unwrap(), (true, true));
     }
 }
