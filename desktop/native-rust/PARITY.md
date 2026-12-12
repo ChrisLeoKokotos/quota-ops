@@ -48,3 +48,21 @@ starting the provider process.
 | Claude and Google accounts | Manual quota state and synthetic core checks exist; provider-specific account binding, explicit consent and live collection remain open. |
 | Tokens, Advisor, tray and accessibility | Synthetic token and Advisor computations and GUI startup are covered. In-process worker tests exercise clear/cancel, discard of a late result, prevention of overlapping scans, and nonblocking close. Real account attribution, incremental scans, tray/OS process lifecycle, keyboard and screen-reader journeys still require end-to-end results. |
 | Windows install, upgrade, update and resources | The isolated unsigned MSI rehearsal is not a trusted release. Verify signed update, recovery, 1:1 functionality, RAM/CPU and install/data sizes before retiring Electron. |
+
+### Adding a second managed Codex login
+
+The offline contract follows [Codex account-session documentation](https://github.com/openai/codex/blob/24231465b3b2fe42b283303dbbe7d4765f8c9801/codex-rs/app-server/README.md#saved-accounts-and-workspace-switching-experimental),
+the [account wire types](https://github.com/openai/codex/blob/24231465b3b2fe42b283303dbbe7d4765f8c9801/codex-rs/app-server-protocol/src/protocol/v2/account.rs),
+and the [official loopback callback](https://github.com/openai/codex/blob/24231465b3b2fe42b283303dbbe7d4765f8c9801/codex-rs/login/src/server.rs).
+It requires a verified existing managed login, advertised support and user
+approval. A matched completion only permits a fresh list read: the original
+user and workspace must stay active, and exactly one distinct inactive login
+must appear. No app-server process or browser is opened by this code.
+
+Before wiring the real flow, pin and vet the installed official server, prove
+first-party routing and callback listener ownership before handing off any
+URL, and prove that the correct login can be reviewed and canceled. Review
+version and policy changes explicitly; older servers may lack this capability.
+A separate first-login flow and a real isolated end-to-end account test are
+still required. The app must not ask for provider emails, passwords,
+verification codes, or tokens in its own form.
