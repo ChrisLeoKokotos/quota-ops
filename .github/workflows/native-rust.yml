@@ -1,0 +1,97 @@
+name: Native Rust preview
+
+on:
+  pull_request:
+    paths:
+      - 'desktop/native-rust/**'
+      - '.github/workflows/native-rust.yml'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  preview:
+    name: Native Rust (${{ matrix.os }})
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-24.04, windows-2025]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 20
+    defaults:
+      run:
+        shell: bash
+        working-directory: desktop/native-rust
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - run: rustup toolchain install 1.92.0 --profile minimal --component rustfmt --component clippy
+      - run: cargo +1.92.0 fmt --all --check
+      - run: cargo +1.92.0 clippy --locked --all-targets -- -D warnings
+      - run: cargo +1.92.0 test --locked
+      - run: python -m unittest discover -s tooling -v
+      - run: cargo +1.92.0 build --release --locked
+      - name: Measure release executable and enforce preview budget
+        run: |
+          binary=target/release/quotaops-native
+          budget=9437184
+          if [[ "$RUNNER_OS" == Windows ]]; then binary="$binary.exe"; budget=12582912; fi
+          python tooling/footprint.py --binary "$binary" --max-binary-bytes "$budget"
+      - name: Native Linux window smoke test (synthetic only)
+        if: runner.os == 'Linux'
+        run: |
+          # Only Ubuntu supplies these packages. Do not query unrelated
+          # preconfigured vendor repositories on the hosted runner.
+          ubuntu_sources=/etc/apt/sources.list.d/ubuntu.sources
+          test -s "$ubuntu_sources"
+          apt_options=(-o "Dir::Etc::sourcelist=$ubuntu_sources" -o Dir::Etc::sourceparts=- -o Acquire::Retries=2)
+          sudo apt-get "${apt_options[@]}" update -qq
+          sudo apt-get "${apt_options[@]}" install -y xvfb xauth libgl1-mesa-dri libxkbcommon-x11-0
+          state="$(mktemp -d)"
+          trap 'rm -rf "$state"' EXIT
+          XDG_DATA_HOME="$state" LIBGL_ALWAYS_SOFTWARE=1 timeout 30s xvfb-run -a ./target/release/quotaops-native --smoke
+          test -z "$(ls -A "$state")"
+      - name: Native Windows window smoke test (synthetic only)
+        if: runner.os == 'Windows'
+        shell: pwsh
+        run: |
+          if ($env:RUNNER_ENVIRONMENT -ne 'github-hosted') { throw 'Disposable hosted runner required' }
+          # Hosted Windows has no usable hardware OpenGL. Stage only two verified
+          # llvmpipe DLLs next to a temporary copy, never in the release tree.
+          $stage = Join-Path $env:RUNNER_TEMP 'quotaops-native-gl-smoke'
+          New-Item -ItemType Directory -Path $stage | Out-Null
+          $archive = Join-Path $stage 'mesa.7z'
+          $url = 'https://github.com/pal1000/mesa-dist-win/releases/download/25.3.6/mesa3d-25.3.6-release-msvc.7z'
+          Invoke-WebRequest -Uri $url -OutFile $archive -TimeoutSec 120
+          if ((Get-Item -LiteralPath $archive).Length -ne 66716214 -or
+              (Get-FileHash -LiteralPath $archive -Algorithm SHA256).Hash -ne 'ca56d92bb2254a9a25557c95cfe27f02071a77b26daff4cbf9bc125ed3347fb5') {
+            throw 'Unexpected Mesa archive'
+          }
+          $hashes = @{
+            'opengl32.dll' = '3aa641e31fc73623d2f430639a0c5f75e76d720bfb1a9af32a658b4feffd42d7'
+            'libgallium_wgl.dll' = 'f9f43f95353e19508232ae5fbbb1cb71ac227b6ad1c0a0276a5ecab07805a0e8'
+          }
+          7z x $archive "-o$stage" 'x64/opengl32.dll' 'x64/libgallium_wgl.dll' -y
+          if ($LASTEXITCODE -ne 0) { throw 'Mesa extraction failed' }
+          foreach ($dll in $hashes.Keys) {
+            $file = Join-Path $stage "x64/$dll"
+            if ((Get-FileHash -LiteralPath $file -Algorithm SHA256).Hash -ne $hashes[$dll]) {
+              throw "Unexpected Mesa DLL: $dll"
+            }
+            Copy-Item -LiteralPath $file -Destination $stage
+          }
+          $app = Join-Path $stage 'quotaops-native.exe'
+          Copy-Item -LiteralPath 'target/release/quotaops-native.exe' -Destination $app
+          $env:GALLIUM_DRIVER = 'llvmpipe'
+          python -c "import subprocess,sys; from pathlib import Path; app=Path(sys.argv[1]); subprocess.run([app,'--smoke'],cwd=app.parent,check=True,timeout=45)" $app
+          if ($LASTEXITCODE -ne 0) { throw 'Native software-rendered GUI smoke failed' }
+      - name: Sample native idle RAM and CPU (software-rendered fixture)
+        if: runner.os == 'Windows'
+        shell: pwsh
+        env:
+          GALLIUM_DRIVER: llvmpipe
+        run: |
+          $app = Join-Path $env:RUNNER_TEMP 'quotaops-native-gl-smoke/quotaops-native.exe'
+          ./tooling/windows-idle-baseline.ps1 -Application $app
