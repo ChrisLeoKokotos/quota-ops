@@ -66,3 +66,10 @@ version and policy changes explicitly; older servers may lack this capability.
 A separate first-login flow and a real isolated end-to-end account test are
 still required. The app must not ask for provider emails, passwords,
 verification codes, or tokens in its own form.
+
+Windows CI also exercises the [IP Helper listener table](https://learn.microsoft.com/en-us/windows/win32/api/iphlpapi/nf-iphlpapi-getextendedtcptable)
+with a disposable IPv4 loopback listener. The helper can reject a wrong PID,
+wildcard bind, duplicate endpoint or malformed snapshot. It does not fire a
+callback or connect to anything. A point-in-time PID check does not prove
+exclusive binding, executable provenance, ongoing ownership through the
+browser callback, or isolated first-party egress. No live handoff uses it yet.

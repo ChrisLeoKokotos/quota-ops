@@ -361,3 +361,6 @@ pub mod codex_consent;
 pub mod codex_wire;
 
 pub mod codex_login;
+
+#[cfg(any(test, windows))]
+pub mod windows_callback;
