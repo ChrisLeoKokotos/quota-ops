@@ -115,6 +115,12 @@ impl Desktop {
 
 impl eframe::App for Desktop {
     fn update(&mut self, ctx: &egui::Context, _frame: &mut eframe::Frame) {
+        self.render(ctx);
+    }
+}
+
+impl Desktop {
+    fn render(&mut self, ctx: &egui::Context) {
         self.tokens.poll();
         let now = Utc::now();
         if let Some((frames, completed)) = &mut self.smoke {
@@ -162,8 +168,11 @@ impl eframe::App for Desktop {
                 }
                 if ui
                     .add_enabled(
-                        self.save_enabled && !self.showing_tokens && !self.showing_advisor,
-                        egui::Button::new("Add account"),
+                        self.save_enabled
+                            && self.editor.is_none()
+                            && !self.showing_tokens
+                            && !self.showing_advisor,
+                        egui::Button::new("Add manual account"),
                     )
                     .clicked()
                 {
@@ -212,7 +221,7 @@ impl eframe::App for Desktop {
                         ui.add_space(8.0);
                     }
                     if self.state.accounts.is_empty() {
-                        ui.label("Add an account to track capacity and reset times.");
+                        ui.label("Add a manual account to track capacity and reset times.");
                     }
                     let mut edit = None;
                     let mut remove = None;
@@ -379,6 +388,7 @@ impl Desktop {
     fn edit(&mut self, ui: &mut egui::Ui) {
         let editor = self.editor.as_mut().expect("editor open");
         ui.heading("Manual account");
+        ui.label("Saved only on this device. This form does not sign in or verify an email.");
         ui.horizontal_wrapped(|ui| {
             let label = ui.label("Account label");
             ui.add(egui::TextEdit::singleline(&mut editor.account.label).char_limit(120))
@@ -613,6 +623,9 @@ fn run() -> Result<(), Box<dyn Error>> {
     }
     Ok(())
 }
+
+#[cfg(test)]
+mod account_ui_tests;
 
 fn main() -> std::process::ExitCode {
     if let Err(error) = run() {

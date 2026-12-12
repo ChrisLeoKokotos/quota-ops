@@ -25,6 +25,12 @@ Installer registry/cache overhead, allocation on disk, memory, or CPU.
 
 ## Account end-to-end acceptance
 
+The manual account panel identifies itself as local-only, with no email
+verification. In-process egui input tests exercise Add, invalid save, Edit,
+Cancel, the removal confirmation, and real writes to an isolated profile.
+These complement, but do not replace, OS-level keyboard/screen-reader or
+provider sign-in tests.
+
 Passing the simulated protocol is not evidence that a provider connection or
 login actually works. Use deliberately authorized, isolated test accounts only
 after the adapter has been reviewed and the route can be constrained before
