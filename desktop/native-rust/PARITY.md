@@ -21,7 +21,11 @@ feature parity, not a cutover result. The disposable Windows MSI fixture
 records logical bytes for the unsigned download, actual installed files, and
 a separate local profile at one and 200 synthetic accounts. Retained profile
 data after uninstall is shown separately. This does not measure Windows
-Installer registry/cache overhead, allocation on disk, memory, or CPU.
+Installer registry/cache overhead or allocation on disk. A separate CI-only
+baseline samples the native process in an idle synthetic Capacity view on
+hosted Windows with software rendering. This is not a hardware-accelerated
+measurement, a like-for-like comparison with Electron, a provider workload,
+or a measurement of every process that may exist in a future release.
 
 ## Account end-to-end acceptance
 

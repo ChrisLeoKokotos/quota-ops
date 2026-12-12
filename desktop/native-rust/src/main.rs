@@ -13,7 +13,7 @@ use std::{
     fs::{self, File, OpenOptions},
     path::{Path, PathBuf},
     rc::Rc,
-    time::Duration,
+    time::{Duration, Instant},
 };
 
 struct Editor {
@@ -78,6 +78,13 @@ fn timestamp() -> String {
     Utc::now().to_rfc3339_opts(SecondsFormat::Secs, true)
 }
 
+struct Smoke {
+    frames: u8,
+    completed: Rc<Cell<bool>>,
+    measure_idle: bool,
+    idle_until: Option<Instant>,
+}
+
 struct Desktop {
     state: State,
     path: Option<PathBuf>,
@@ -86,7 +93,7 @@ struct Desktop {
     confirm_delete: Option<String>,
     message: Option<String>,
     save_enabled: bool,
-    smoke: Option<(u8, Rc<Cell<bool>>)>,
+    smoke: Option<Smoke>,
     showing_tokens: bool,
     showing_advisor: bool,
     advisor_provider: Provider,
@@ -123,14 +130,30 @@ impl Desktop {
     fn render(&mut self, ctx: &egui::Context) {
         self.tokens.poll();
         let now = Utc::now();
-        if let Some((frames, completed)) = &mut self.smoke {
-            self.showing_tokens = *frames == 2;
-            self.showing_advisor = *frames == 1;
-            if *frames == 0 {
-                completed.set(true);
+        if let Some(smoke) = &mut self.smoke {
+            self.showing_tokens = smoke.frames == 2;
+            self.showing_advisor = smoke.frames == 1;
+            if smoke.frames == 0 {
+                smoke.completed.set(true);
                 ctx.send_viewport_cmd(egui::ViewportCommand::Close);
+            } else if smoke.measure_idle && smoke.frames == 3 {
+                // Capacity has rendered in the preceding frame. Keep the
+                // same view without the smoke test's usual 100 ms redraws.
+                let start = Instant::now();
+                let until = *smoke.idle_until.get_or_insert_with(|| {
+                    println!("QuotaOps synthetic idle ready");
+                    start + Duration::from_secs(8)
+                });
+                if let Some(remaining) =
+                    until.checked_duration_since(start).filter(|d| !d.is_zero())
+                {
+                    ctx.request_repaint_after(remaining);
+                } else {
+                    smoke.frames -= 1;
+                    ctx.request_repaint();
+                }
             } else {
-                *frames -= 1;
+                smoke.frames -= 1;
                 ctx.request_repaint_after(Duration::from_millis(100));
             }
         } else if !self.showing_tokens
@@ -527,10 +550,13 @@ fn acquire_lock(path: &Path) -> Result<File, Box<dyn Error>> {
 
 fn run() -> Result<(), Box<dyn Error>> {
     let args: Vec<_> = std::env::args_os().skip(1).collect();
-    let smoke = args.len() == 1 && args[0] == "--smoke";
+    let measure_idle = args.len() == 1 && args[0] == "--smoke-measure-idle";
+    let smoke = measure_idle || (args.len() == 1 && args[0] == "--smoke");
     let import = args.len() == 2 && args[0] == "--import-manual";
     if !args.is_empty() && !smoke && !import {
-        return Err("Usage: quotaops-native [--smoke | --import-manual FILE]".into());
+        return Err(
+            "Usage: quotaops-native [--smoke | --smoke-measure-idle | --import-manual FILE]".into(),
+        );
     }
     let (path, lock) = if smoke {
         (None, None)
@@ -606,7 +632,12 @@ fn run() -> Result<(), Box<dyn Error>> {
                 confirm_delete: None,
                 save_enabled: message.is_none() && !smoke,
                 message,
-                smoke: completion_for_window.map(|completed| (4, completed)),
+                smoke: completion_for_window.map(|completed| Smoke {
+                    frames: 4,
+                    completed,
+                    measure_idle,
+                    idle_until: None,
+                }),
                 showing_tokens: false,
                 showing_advisor: false,
                 advisor_provider: Provider::Claude,

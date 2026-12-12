@@ -87,3 +87,11 @@ jobs:
           $env:GALLIUM_DRIVER = 'llvmpipe'
           python -c "import subprocess,sys; from pathlib import Path; app=Path(sys.argv[1]); subprocess.run([app,'--smoke'],cwd=app.parent,check=True,timeout=45)" $app
           if ($LASTEXITCODE -ne 0) { throw 'Native software-rendered GUI smoke failed' }
+      - name: Sample native idle RAM and CPU (software-rendered fixture)
+        if: runner.os == 'Windows'
+        shell: pwsh
+        env:
+          GALLIUM_DRIVER: llvmpipe
+        run: |
+          $app = Join-Path $env:RUNNER_TEMP 'quotaops-native-gl-smoke/quotaops-native.exe'
+          ./tooling/windows-idle-baseline.ps1 -Application $app
