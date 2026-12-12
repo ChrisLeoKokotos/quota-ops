@@ -164,3 +164,117 @@ fn rejects_stale_wrong_owner_or_wrong_event_and_cancels_only_its_own_login() {
         Ok(json!({"id":3,"method":"account/login/cancel","params":{"loginId":LOGIN}}))
     );
 }
+
+fn signed_out(at: Instant) -> Frame {
+    frame(
+        at,
+        json!({"id":1,"result":{"account":null,"requiresOpenaiAuth":true}}),
+    )
+}
+
+fn first(at: Instant) -> quotaops_native::codex_login::ApprovedFirst {
+    use quotaops_native::codex_login::ApprovedFirst;
+    ApprovedFirst::from_snapshot(&signed_out(at), 1, 2, STAMP, at, true).unwrap()
+}
+
+fn first_prompt(at: Instant, kind: &str) -> Frame {
+    frame(
+        at,
+        json!({"id":2,"result":{"type":kind,"loginId":LOGIN,"authUrl":URL}}),
+    )
+}
+
+fn checked_first(at: Instant) -> quotaops_native::codex_login::CheckFirst {
+    first(at)
+        .accept(&first_prompt(at, "chatgpt"), at)
+        .unwrap()
+        .0
+        .complete(&completion(at, LOGIN, true), at, 3)
+        .unwrap()
+}
+
+fn signed_in(at: Instant, origin: &str) -> Frame {
+    let mut result = frame(
+        at,
+        json!({"id":3,"result":{"account":{"type":"chatgpt"},
+        "requiresOpenaiAuth":true,"userId":"synthetic-user",
+        "workspaceRouting":{"chatgptAccountId":"synthetic-workspace","backendOrigin":origin,
+        "accountRoutingOverride":"NO_CONSTRAINT"}}}),
+    );
+    result.stamp.generation += 1;
+    result
+}
+
+#[test]
+fn first_sign_in_only_reports_success_from_a_fresh_scoped_account_read() {
+    let at = Instant::now();
+    assert_eq!(
+        first(at).request(),
+        json!({"id":2,"method":"account/login/start","params":{"type":"chatgpt"}})
+    );
+    let after = checked_first(at);
+    assert_eq!(
+        after.request(),
+        json!({"id":3,"method":"account/read","params":{"refreshToken":false}})
+    );
+    after
+        .verify(&signed_in(at, "https://chatgpt.com"), at)
+        .unwrap();
+    let mut stale = signed_in(at, "https://chatgpt.com");
+    stale.stamp = STAMP;
+    assert_eq!(checked_first(at).verify(&stale, at), Err(AddError::Changed));
+    assert_eq!(
+        checked_first(at).verify(&signed_in(at, "https://other.invalid"), at),
+        Err(AddError::Changed)
+    );
+
+    let mut replaced = completion(at, LOGIN, true);
+    replaced.stamp.generation += 2;
+    let pending = first(at)
+        .accept(&first_prompt(at, "chatgpt"), at)
+        .unwrap()
+        .0;
+    assert_eq!(
+        pending.complete(&replaced, at, 3).err(),
+        Some(AddError::Changed)
+    );
+}
+
+#[test]
+fn first_sign_in_rejects_replacing_an_account_or_mixing_auth_methods() {
+    use quotaops_native::codex_login::ApprovedFirst;
+    let at = Instant::now();
+    for account in [json!({"type":"apiKey"}), json!({"type":"chatgpt"})] {
+        let existing = frame(
+            at,
+            json!({"id":1,"result":{"account":account,"requiresOpenaiAuth":true}}),
+        );
+        assert_eq!(
+            ApprovedFirst::from_snapshot(&existing, 1, 2, STAMP, at, true).err(),
+            Some(AddError::Unsupported)
+        );
+    }
+    let missing = frame(at, json!({"id":1,"result":{"requiresOpenaiAuth":true}}));
+    assert_eq!(
+        ApprovedFirst::from_snapshot(&missing, 1, 2, STAMP, at, true).err(),
+        Some(AddError::Invalid)
+    );
+    assert_eq!(
+        ApprovedFirst::from_snapshot(&signed_out(at), 1, 2, STAMP, at, false).err(),
+        Some(AddError::Declined)
+    );
+    assert_eq!(
+        first(at)
+            .accept(&first_prompt(at, "chatgptDeviceCode"), at)
+            .err(),
+        Some(AddError::Unsupported)
+    );
+    let pending = first(at)
+        .accept(&first_prompt(at, "chatgpt"), at)
+        .unwrap()
+        .0;
+    assert_eq!(
+        pending.cancel(STAMP, 3),
+        Ok(json!({"id":3,"method":"account/login/cancel","params":{"loginId":LOGIN}}))
+    );
+}

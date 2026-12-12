@@ -63,8 +63,11 @@ Before wiring the real flow, pin and vet the installed official server, prove
 first-party routing and callback listener ownership before handing off any
 URL, and prove that the correct login can be reviewed and canceled. Review
 version and policy changes explicitly; older servers may lack this capability.
-A separate first-login flow and a real isolated end-to-end account test are
-still required. The app must not ask for provider emails, passwords,
+The first-login contract uses official `account/login/start` only from an
+explicitly signed-out state and verifies a fresh first-party account/workspace
+read after the correlated completion and one expected auth generation
+change. Neither path is wired into the UI, starts a process, or grants quota
+access. Both still need a real isolated end-to-end test. The app must not ask for provider emails, passwords,
 verification codes, or tokens in its own form.
 
 Windows CI also exercises the [IP Helper listener table](https://learn.microsoft.com/en-us/windows/win32/api/iphlpapi/nf-iphlpapi-getextendedtcptable)

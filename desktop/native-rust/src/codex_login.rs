@@ -1,4 +1,4 @@
-//! Offline contract for adding a second Codex-managed ChatGPT login.
+//! Offline contract for first and additional Codex-managed ChatGPT logins.
 //! This does not start a process, open a browser, handle OAuth credentials,
 //! select the new login, or enable quota reads. A future caller must vet and
 //! isolate the official server before launch and verify managed auth first.
@@ -181,6 +181,37 @@ fn check(
     Ok(())
 }
 
+fn validated_link<'a>(login_id: &str, auth_url: &'a str) -> Result<(Uuid, &'a str), AddError> {
+    let login = Uuid::parse_str(login_id).map_err(|_| AddError::Invalid)?;
+    if !first_party_url(auth_url) {
+        return Err(AddError::Invalid);
+    }
+    Ok((login, auth_url))
+}
+
+fn completed_event(frame: &Frame, login: Uuid) -> Result<(), AddError> {
+    if frame.body.len() > CAP {
+        return Err(AddError::Invalid);
+    }
+    let event: Event<'_> = serde_json::from_slice(&frame.body).map_err(|_| AddError::Invalid)?;
+    if event.method != "account/login/completed"
+        || event.id
+        || event.result
+        || event.error
+        || event
+            .params
+            .login_id
+            .and_then(|id| Uuid::parse_str(id).ok())
+            != Some(login)
+    {
+        return Err(AddError::Invalid);
+    }
+    if !event.params.success || event.params.error.is_some() {
+        return Err(AddError::NotCompleted);
+    }
+    Ok(())
+}
+
 pub struct ApprovedAdd {
     stamp: ConnectionStamp,
     owner: Session,
@@ -241,10 +272,7 @@ impl ApprovedAdd {
             return Err(AddError::Expired);
         }
         let response: AddReply<'a> = reply(frame, self.start_id)?;
-        let login = Uuid::parse_str(response.login_id).map_err(|_| AddError::Invalid)?;
-        if !first_party_url(response.auth_url) {
-            return Err(AddError::Invalid);
-        }
+        let (login, url) = validated_link(response.login_id, response.auth_url)?;
         // The URL is leased to the caller, not stored in transaction state
         // or produced by a public runtime entry point.
         let deadline = self.started + LOGIN_TIME;
@@ -255,7 +283,7 @@ impl ApprovedAdd {
                 deadline,
                 accepted: frame.received,
             },
-            response.auth_url,
+            url,
         ))
     }
 }
@@ -294,23 +322,7 @@ impl PendingLogin {
         if frame.body.len() > CAP || list_id <= self.approved.start_id {
             return Err(AddError::Invalid);
         }
-        let event: Event<'_> =
-            serde_json::from_slice(&frame.body).map_err(|_| AddError::Invalid)?;
-        if event.method != "account/login/completed"
-            || event.id
-            || event.result
-            || event.error
-            || event
-                .params
-                .login_id
-                .and_then(|id| Uuid::parse_str(id).ok())
-                != Some(self.login)
-        {
-            return Err(AddError::Invalid);
-        }
-        if !event.params.success || event.params.error.is_some() {
-            return Err(AddError::NotCompleted);
-        }
+        completed_event(frame, self.login)?;
         Ok(CheckAdded {
             approved: self.approved,
             list_id,
@@ -352,6 +364,195 @@ impl CheckAdded {
                 && session.session_id != original.session_id
                 && session.user_id != original.user_id
         }) {
+            return Err(AddError::Changed);
+        }
+        Ok(())
+    }
+}
+
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct AccountState {
+    // A missing account field is invalid, unlike an explicit signed-out null.
+    account: AccountPresence,
+    requires_openai_auth: bool,
+    user_id: Option<String>,
+    workspace_routing: Option<Route>,
+}
+
+#[derive(Deserialize)]
+#[serde(untagged)]
+enum AccountPresence {
+    SignedOut(()),
+    SignedIn {
+        #[serde(rename = "type")]
+        kind: String,
+    },
+}
+
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct Route {
+    chatgpt_account_id: String,
+    backend_origin: String,
+    account_routing_override: String,
+}
+
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct FirstReply<'a> {
+    #[serde(rename = "type")]
+    kind: &'a str,
+    login_id: &'a str,
+    auth_url: &'a str,
+}
+
+pub struct ApprovedFirst {
+    stamp: ConnectionStamp,
+    start_id: u64,
+    started: Instant,
+}
+
+impl ApprovedFirst {
+    /// The caller must attest that the official first-party server is trusted
+    /// and its signed-out account snapshot was read without refreshing tokens.
+    pub fn from_snapshot(
+        frame: &Frame,
+        read_id: u64,
+        start_id: u64,
+        stamp: ConnectionStamp,
+        now: Instant,
+        approved: bool,
+    ) -> Result<Self, AddError> {
+        if !approved {
+            return Err(AddError::Declined);
+        }
+        check(frame, stamp, frame.received, now)?;
+        if start_id <= read_id {
+            return Err(AddError::Invalid);
+        }
+        let snapshot: AccountState = reply(frame, read_id)?;
+        if !matches!(snapshot.account, AccountPresence::SignedOut(()))
+            || !snapshot.requires_openai_auth
+            || snapshot.user_id.is_some()
+            || snapshot.workspace_routing.is_some()
+        {
+            return Err(AddError::Unsupported);
+        }
+        Ok(Self {
+            stamp,
+            start_id,
+            started: now,
+        })
+    }
+
+    pub fn request(&self) -> Value {
+        json!({"id":self.start_id,"method":"account/login/start","params":{"type":"chatgpt"}})
+    }
+
+    pub fn accept<'a>(
+        self,
+        frame: &'a Frame,
+        now: Instant,
+    ) -> Result<(PendingFirst, &'a str), AddError> {
+        check(frame, self.stamp, self.started, now)?;
+        if now.duration_since(self.started) >= FRESH {
+            return Err(AddError::Expired);
+        }
+        let response: FirstReply<'a> = reply(frame, self.start_id)?;
+        if response.kind != "chatgpt" {
+            return Err(AddError::Unsupported);
+        }
+        let (login, url) = validated_link(response.login_id, response.auth_url)?;
+        Ok((
+            PendingFirst {
+                approved: self,
+                login,
+                accepted: frame.received,
+            },
+            url,
+        ))
+    }
+}
+
+pub struct PendingFirst {
+    approved: ApprovedFirst,
+    login: Uuid,
+    accepted: Instant,
+}
+
+impl PendingFirst {
+    pub fn cancel(self, stamp: ConnectionStamp, id: u64) -> Result<Value, AddError> {
+        if stamp != self.approved.stamp {
+            return Err(AddError::Changed);
+        }
+        if id <= self.approved.start_id {
+            return Err(AddError::Invalid);
+        }
+        Ok(
+            json!({"id":id,"method":"account/login/cancel","params":{"loginId":self.login.to_string()}}),
+        )
+    }
+
+    /// The supervisor serializes auth operations. The successful notification
+    /// may precede the single expected auth transition; a fresh read must bind
+    /// to the next generation on the same connection. No quota permission
+    /// follows from the notification or the signed-in snapshot.
+    pub fn complete(
+        self,
+        frame: &Frame,
+        now: Instant,
+        read_id: u64,
+    ) -> Result<CheckFirst, AddError> {
+        let before = self.approved.stamp;
+        let after = ConnectionStamp {
+            connection: before.connection,
+            generation: before.generation.checked_add(1).ok_or(AddError::Changed)?,
+        };
+        if frame.stamp != before && frame.stamp != after {
+            return Err(AddError::Changed);
+        }
+        check(frame, frame.stamp, self.accepted, now)?;
+        if now.duration_since(self.approved.started) >= LOGIN_TIME {
+            return Err(AddError::Expired);
+        }
+        if read_id <= self.approved.start_id {
+            return Err(AddError::Invalid);
+        }
+        completed_event(frame, self.login)?;
+        Ok(CheckFirst {
+            stamp: after,
+            read_id,
+            completed: frame.received,
+        })
+    }
+}
+
+pub struct CheckFirst {
+    stamp: ConnectionStamp,
+    read_id: u64,
+    completed: Instant,
+}
+
+impl CheckFirst {
+    pub fn request(&self) -> Value {
+        json!({"id":self.read_id,"method":"account/read","params":{"refreshToken":false}})
+    }
+
+    pub fn verify(self, frame: &Frame, now: Instant) -> Result<(), AddError> {
+        check(frame, self.stamp, self.completed, now)?;
+        if now.duration_since(self.completed) >= FRESH {
+            return Err(AddError::Expired);
+        }
+        let snapshot: AccountState = reply(frame, self.read_id)?;
+        if !matches!(snapshot.account, AccountPresence::SignedIn { kind } if kind == "chatgpt")
+            || !snapshot.user_id.as_deref().is_some_and(opaque)
+            || !snapshot.workspace_routing.is_some_and(|route| {
+                opaque(&route.chatgpt_account_id)
+                    && route.backend_origin == "https://chatgpt.com"
+                    && route.account_routing_override == "NO_CONSTRAINT"
+            })
+        {
             return Err(AddError::Changed);
         }
         Ok(())
